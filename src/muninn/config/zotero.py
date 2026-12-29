@@ -1,5 +1,6 @@
 """`[import]`: the settings of `muninn import`."""
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import PurePosixPath
@@ -8,6 +9,9 @@ from typing import ClassVar
 from muninn.config.base import ConfigError, Secret, Section
 
 API_KEY = "MUNINN_ZOTERO_API_KEY"
+PERSONAL = "user"
+"""The name of the personal library of the key's owner; a group is `group:<id>`."""
+LIBRARY = re.compile(r"user|group:[1-9][0-9]*")
 
 
 @dataclass(frozen=True)
@@ -21,6 +25,7 @@ class ImportSettings(Section):
     max_pdf_size_mib: int = 100
     tag: str = "to-obsidian"
     interval: int = 60
+    libraries: tuple[str, ...] = (PERSONAL,)
 
     def validate(self) -> None:
         _check_vault_folder("import.folder", self.folder)
@@ -37,6 +42,12 @@ class ImportSettings(Section):
             raise ConfigError("import.tag: must be one tag, without spaces around it or ||")
         if self.interval < 1:
             raise ConfigError("import.interval: must be at least 1")
+        if (
+            not self.libraries
+            or len(set(self.libraries)) != len(self.libraries)
+            or not all(map(LIBRARY.fullmatch, self.libraries))
+        ):
+            raise ConfigError('import.libraries: must list "user" or "group:<id>", each once')
 
     def missing(self, secrets: Mapping[str, Secret]) -> list[str]:
         return [] if API_KEY in secrets else [f"{API_KEY} is not set"]

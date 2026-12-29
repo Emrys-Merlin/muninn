@@ -4,8 +4,10 @@
 as the API sends them: `{"key": …, "version": …, "data": {…}}`.
 """
 
+import copy
 import json
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from http.client import HTTPException
 from typing import NamedTuple, Protocol
@@ -14,7 +16,7 @@ from urllib.parse import quote, urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from muninn.clock import Clock
-from muninn.config.zotero import API_KEY
+from muninn.config.zotero import API_KEY, PERSONAL
 from muninn.runner import NeedsPerson, RetryableFailure
 
 BASE = "https://api.zotero.org"
@@ -31,6 +33,14 @@ class ZoteroError(Exception):
 
 
 class Zotero(Protocol):
+    """One library of the account."""
+
+    library: str
+    """`user` or `group:<id>`."""
+
+    def for_library(self, library: str) -> Zotero:
+        """The same account's access to another library."""
+
     def item(self, key: str) -> dict | None:
         """The item, or None if the library has no such item."""
 
@@ -104,8 +114,18 @@ def urllib_transport(
     return Response(status, found, content)
 
 
+@dataclass
+class _Account:
+    """What the libraries of one key share."""
+
+    user: int | None = None
+    writable: set[str] = field(default_factory=set)
+    not_before: datetime | None = None
+    """When Zotero wants to be asked again."""
+
+
 class HttpZotero:
-    """The personal library of the API key's owner."""
+    """One library, by default the personal one of the API key's owner."""
 
     def __init__(
         self,
@@ -118,9 +138,13 @@ class HttpZotero:
         self._clock = clock
         self._transport = transport
         self._base = base
-        self._user: int | None = None
-        self._writable = False
-        self._not_before: datetime | None = None
+        self._account = _Account()
+        self.library = PERSONAL
+
+    def for_library(self, library: str) -> HttpZotero:
+        other = copy.copy(self)
+        other.library = library
+        return other
 
     def item(self, key: str) -> dict | None:
         return self._object(f"items/{quote(key, safe='')}")
@@ -132,17 +156,23 @@ class HttpZotero:
         return self._list(f"items/{quote(key, safe='')}/children", {})
 
     def check_write(self) -> None:
-        if self._writable:
+        if self.library in self._account.writable:
             return
         # Asked again every time until it is granted, so a changed key takes effect.
-        access = self._key_info().get("access", {}).get("user", {})
-        if not access.get("write"):
+        access = self._key_info().get("access", {})
+        if self.library == PERSONAL:
+            granted = access.get("user", {})
+        else:
+            groups = access.get("groups", {})
+            granted = groups.get(self.library.removeprefix("group:")) or groups.get("all", {})
+        if not granted.get("write"):
             raise NeedsPerson("the Zotero API key has no write access to the library")
-        self._writable = True
+        self._account.writable.add(self.library)
 
     def tagged(self, tag: str) -> list[dict]:
         # A leading minus would search for items without the tag.
-        return self._list("items", {"tag": f"\\{tag}" if tag.startswith("-") else tag})
+        query = {"tag": f"\\{tag}" if tag.startswith("-") else tag}
+        return self._list("items", query, must_exist=True)
 
     def update_tags(self, key: str, tags: list[dict], version: int) -> bool:
         response = self._request(
@@ -182,7 +212,9 @@ class HttpZotero:
             raise RetryableFailure(f"the download failed: {response.status}")
         return response.body
 
-    def _list(self, path: str, parameters: Mapping[str, str]) -> list[dict]:
+    def _list(
+        self, path: str, parameters: Mapping[str, str], *, must_exist: bool = False
+    ) -> list[dict]:
         found: list[dict] = []
         while True:
             # A fixed order, so that pages do not shift while they are read.
@@ -196,7 +228,7 @@ class HttpZotero:
                 }
             )
             response = self._request("GET", f"{self._library()}/{path}?{query}")
-            if response.status == 404:
+            if response.status == 404 and not must_exist:
                 return found
             self._expect(response, 200)
             page = _json(response)
@@ -213,10 +245,12 @@ class HttpZotero:
         return _json(response)
 
     def _library(self) -> str:
-        """`/users/<id>`; the id comes from the key, so the key is all there is to set up."""
-        if self._user is None:
-            self._user = self._key_info()["userID"]
-        return f"/users/{self._user}"
+        """`/users/<id>` or `/groups/<id>`; the user's id comes from the key."""
+        if self.library != PERSONAL:
+            return f"/groups/{self.library.removeprefix('group:')}"
+        if self._account.user is None:
+            self._account.user = self._key_info()["userID"]
+        return f"/users/{self._account.user}"
 
     def _key_info(self) -> dict:
         response = self._request("GET", "/keys/current")
@@ -243,15 +277,15 @@ class HttpZotero:
             backoff = _seconds(response.headers.get("backoff"))
             retry = _seconds(response.headers.get("retry-after"))
             if wait := max(backoff, retry):
-                self._not_before = self._clock.now() + timedelta(seconds=wait)
+                self._account.not_before = self._clock.now() + timedelta(seconds=wait)
             if response.status not in (429, 503) or not retry:
                 return response
         raise RetryableFailure(f"Zotero keeps answering {response.status}")
 
     def _pause(self) -> None:
-        if self._not_before is None:
+        if self._account.not_before is None:
             return
-        seconds = (self._not_before - self._clock.now()).total_seconds()
+        seconds = (self._account.not_before - self._clock.now()).total_seconds()
         if seconds > MAX_WAIT:
             raise RetryableFailure(f"Zotero asks to wait {round(seconds)} s")
         if seconds > 0 and self._clock.wait(seconds):

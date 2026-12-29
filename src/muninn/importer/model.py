@@ -4,6 +4,7 @@ import json
 import re
 from dataclasses import dataclass
 
+from muninn.config.zotero import PERSONAL
 from muninn.importer import CannotImport
 from muninn.importer.api import Zotero
 
@@ -73,6 +74,10 @@ class Paper:
     zotero_link: str
     attachments: tuple[Attachment, ...]
     """The PDFs of the item, oldest first."""
+    library: str = "user"
+    """`user` or `group:<id>`."""
+    library_name: str = ""
+    """The name of the group, empty for the personal library."""
 
     @property
     def annotations(self) -> tuple[Annotation, ...]:
@@ -154,29 +159,41 @@ def build_paper(zotero: Zotero, source: Source) -> Paper:
         abstract=_text(data.get("abstractNote")),
         tags=_tags(data),
         collections=tuple(names),
-        zotero_link=f"zotero://select/library/items/{key}",
-        attachments=tuple(_attachment(a, source.annotations[a["key"]]) for a in source.attachments),
+        zotero_link=f"zotero://select/{_link_path(zotero.library)}/items/{key}",
+        attachments=tuple(
+            _attachment(zotero.library, a, source.annotations[a["key"]]) for a in source.attachments
+        ),
+        library=zotero.library,
+        library_name=""
+        if zotero.library == PERSONAL
+        else _line(source.item.get("library", {}).get("name")),
     )
 
 
-def _attachment(attachment: dict, annotations: tuple[dict, ...]) -> Attachment:
+def _link_path(library: str) -> str:
+    """How `zotero://` links name a library."""
+    return "library" if library == PERSONAL else f"groups/{library.removeprefix('group:')}"
+
+
+def _attachment(library: str, attachment: dict, annotations: tuple[dict, ...]) -> Attachment:
     data = attachment["data"]
     key = attachment["key"]
+    link = f"zotero://open-pdf/{_link_path(library)}/items/{key}"
     return Attachment(
         key=key,
         title=_line(data.get("title")) or _line(data.get("filename")) or key,
         filename=_line(data.get("filename")),
-        link=f"zotero://open-pdf/library/items/{key}",
-        annotations=tuple(_annotation(key, a) for a in annotations),
+        link=link,
+        annotations=tuple(_annotation(key, link, a) for a in annotations),
     )
 
 
-def _annotation(attachment: str, annotation: dict) -> Annotation:
+def _annotation(attachment: str, attachment_link: str, annotation: dict) -> Annotation:
     data = annotation["data"]
     key = annotation["key"]
     kind = _line(data.get("annotationType"))
     color = _line(data.get("annotationColor")).lower()
-    link = f"zotero://open-pdf/library/items/{attachment}?"
+    link = f"{attachment_link}?"
     if (index := position(annotation).get("pageIndex")) is not None:
         # The link counts the pages of the file from 1, whatever is printed on them.
         link += f"page={int(index) + 1}&"

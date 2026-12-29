@@ -200,3 +200,23 @@ def test_write_access_is_asked_for_until_granted(clock) -> None:
     zotero.check_write()
     zotero.check_write()
     assert len(transport.requests) == 2
+
+
+def test_group_library(clock) -> None:
+    who = reply({"userID": 42, "access": {"groups": {"all": {"write": True}, "8": {}}}})
+    zotero, transport = client(clock, who, reply([]), reply(status=404), who, who)
+    group = zotero.for_library("group:77")
+    group.check_write()
+    assert group.tagged("t") == []
+    assert transport.requests[1][1].startswith("https://api.zotero.org/groups/77/items?")
+    with pytest.raises(ZoteroError):
+        group.tagged("t")
+    with pytest.raises(NeedsPerson):
+        zotero.check_write()  # no access to the personal library
+
+
+def test_libraries_share_the_backoff(clock) -> None:
+    zotero, _ = client(clock, reply({}, backoff="5"), reply({}))
+    zotero.for_library("group:1").item("A")
+    zotero.for_library("group:2").item("A")
+    assert clock.waits == [5]

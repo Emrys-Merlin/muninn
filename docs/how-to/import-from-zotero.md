@@ -11,8 +11,10 @@ handwriting; text annotations work without.
    [Settings, API keys](https://www.zotero.org/settings/keys/new).
 2. Give the key a name.
 3. Under *Personal Library*, tick **Allow library access** and **Allow write access**. Leave
-   everything else off, groups included. Write access is needed to remove the tag.
-4. Save and copy the key. It is shown once.
+   everything else off. Write access is needed to remove the tag.
+4. For group libraries, give the key read and write access to each group (or set that as the
+   default group permission).
+5. Save and copy the key. It is shown once.
 
 Give it to the `import` job as `MUNINN_ZOTERO_API_KEY`, or better as a file named by
 `MUNINN_ZOTERO_API_KEY_FILE` ([environment variables](../reference/configuration.md#environment-variables)).
@@ -28,6 +30,18 @@ muninn import once ABCD1234 --dry-run
 
 Then run [`muninn import run`](../reference/cli.md#import-run), with the vault mounted at
 `vault.path` and the state folder kept between restarts.
+
+## Watch group libraries
+
+A group's id is the number in its address, `zotero.org/groups/<id>/…`. List the libraries in
+`[import]`:
+
+```toml
+libraries = ["user", "group:1234567"]
+```
+
+Leave out `"user"` to watch groups only. Removing the tag after an import removes it for every member
+of the group.
 
 ## Daily use
 

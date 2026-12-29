@@ -69,6 +69,8 @@ max_pdf_size_mib = 100
 tag = "to-obsidian"
 # Seconds between looks at the library; an item must be unchanged this long to be imported.
 interval = 60
+# The libraries to watch: "user" is your own, "group:<id>" a group.
+libraries = ["user"]
 
 [state]
 # Folder for what muninn keeps between restarts, one subfolder per job. Never inside the vault.

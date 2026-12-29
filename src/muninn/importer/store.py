@@ -1,12 +1,13 @@
 """The import records in the job's state folder (SQLite).
 
 An import goes `writing` (recorded before the note is created), `written` (the note exists, the tag
-may still be there) and `done`. `watched` holds since when a tagged item has not changed.
+may still be there) and `done`. `watched` holds since when a tagged item has not changed. An `item`
+is a key of the personal library, or `group:<id>/<key>`.
 """
 
 import json
 import sqlite3
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -100,8 +101,8 @@ class Store:
     def unwatch(self, item: str) -> None:
         self._db.execute("DELETE FROM watched WHERE item = ?", (item,))
 
-    def keep_watching(self, items: Collection[str]) -> None:
-        """Forget every item but these."""
+    def keep_watching(self, items: Collection[str], looked_at: Callable[[str], bool]) -> None:
+        """Forget the items that were looked for and are not among these."""
         for (item,) in self._db.execute("SELECT item FROM watched").fetchall():
-            if item not in items:
+            if item not in items and looked_at(item):
                 self.unwatch(item)

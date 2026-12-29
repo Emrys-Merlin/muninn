@@ -13,8 +13,9 @@ from dataclasses import dataclass, field, replace
 
 from muninn.clock import Clock
 from muninn.config import Config
-from muninn.importer import CannotImport
-from muninn.importer.api import Zotero
+from muninn.config.zotero import PERSONAL
+from muninn.importer import CannotImport, PathTaken
+from muninn.importer.api import Zotero, ZoteroError
 from muninn.importer.model import Source, read_source
 from muninn.importer.notes import build_note, check_vault, target, write_note
 from muninn.importer.render import Templates
@@ -27,13 +28,38 @@ ATTEMPTS = 3
 """Tries to remove a tag from an item that keeps changing."""
 
 
+def state_id(library: str, key: str) -> str:
+    """How the records name an item. Keys are only unique within a library; the personal one has
+    no prefix, as before there were others."""
+    return key if library == PERSONAL else f"{library}/{key}"
+
+
+def _split(item_id: str) -> tuple[str, str]:
+    library, _, key = item_id.rpartition("/")
+    return library or PERSONAL, key
+
+
 @dataclass
 class Tagged:
     """An item to import, found through the tag on it or on something under it."""
 
+    zotero: Zotero
+    """Its library."""
     item: dict
     carriers: set[str] = field(default_factory=set)
     """The keys that have the tag."""
+
+
+@dataclass
+class Reach:
+    """What the libraries of one round gave."""
+
+    libraries: dict[str, Zotero] = field(default_factory=dict)
+    """Those that could be asked."""
+    tagged: dict[str, Tagged] = field(default_factory=dict)
+    unusable: list[str] = field(default_factory=list)
+    """Why the others cannot be used until a person acts."""
+    failure: RetryableFailure | None = None
 
 
 class AutoImport:
@@ -45,64 +71,96 @@ class AutoImport:
         self.zotero = zotero
         self.clock = clock
         self.store = store
+        self._written: set[str] = set()
+        """The notes written in this round."""
 
     def round(self) -> list[str] | None:
         check_vault(self.config)
-        # Without write access the tag would stay, so nothing is imported.
-        self.zotero.check_write()
-        tagged = self._tagged()
-        pending = {record.item: record for record in self.store.pending()}
-        problems: list[str] = []
-        failure: RetryableFailure | None = None
-        for key in dict.fromkeys([*pending, *tagged]):
+        self._written.clear()
+        reach = self._reach()
+        libraries, tagged = reach.libraries, reach.tagged
+        # Records of a library that cannot be reached wait for it.
+        pending = {
+            record.item: record
+            for record in self.store.pending()
+            if _split(record.item)[0] in libraries
+        }
+        several = len(self.config.import_.libraries) > 1
+        problems = list(reach.unusable)
+        failure = reach.failure
+        for item_id in dict.fromkeys([*pending, *tagged]):
             if self.clock.stopped:
                 return None
-            found = tagged.get(key)
-            record = pending.get(key)
-            title = record.title if record else _title(found.item) if found else key
+            found = tagged.get(item_id)
+            record = pending.get(item_id)
+            title = record.title if record else _title(found.item) if found else item_id
             try:
-                if record and self._resume(record, found):
+                if record and self._resume(libraries[_split(item_id)[0]], record, found):
                     continue
-                if found and (problem := self._attempt(found)):
-                    problems.append(f"{title} ({key}): {problem}")
-            except NeedsPerson:
-                raise
+                if found and (problem := self._attempt(item_id, found)):
+                    problems.append(f"{title} ({item_id}): {problem}")
             except RetryableFailure as error:
                 failure = failure or error
             except Exception as error:
-                if not isinstance(error, CannotImport):
-                    log.warning("cannot import %s", key, exc_info=True)
-                problems.append(f"{title} ({key}): {error}")
-        self.store.keep_watching(tagged)
+                # With one library, what needs a person stops the job; with more, only this item.
+                if isinstance(error, NeedsPerson) and not several:
+                    raise
+                if not isinstance(error, CannotImport | NeedsPerson):
+                    log.warning("cannot import %s", item_id, exc_info=True)
+                problems.append(f"{title} ({item_id}): {error}")
+        self.store.keep_watching(tagged, lambda item_id: _split(item_id)[0] in libraries)
         if failure:
             raise failure
         return problems
 
-    def _tagged(self) -> dict[str, Tagged]:
-        """The tagged items, by the key of the paper they belong to."""
+    def _reach(self) -> Reach:
+        """Ask each library for its tagged items; one that fails does not stop the others."""
+        reach = Reach()
+        several = len(self.config.import_.libraries) > 1
+        for name in self.config.import_.libraries:
+            zotero = self.zotero.for_library(name)
+            try:
+                # Without write access the tag would stay, so nothing is imported.
+                zotero.check_write()
+                reach.tagged |= self._tagged(zotero)
+            except (NeedsPerson, ZoteroError) as error:
+                reach.unusable.append(f"library {name}: {error}" if several else str(error))
+            except RetryableFailure as error:
+                reach.failure = reach.failure or error
+            else:
+                reach.libraries[name] = zotero
+        if not reach.libraries:
+            if reach.failure:
+                raise reach.failure
+            raise NeedsPerson("; ".join(reach.unusable))
+        return reach
+
+    def _tagged(self, zotero: Zotero) -> dict[str, Tagged]:
+        """The tagged items of a library, by the record name of the paper they belong to."""
         tag = self.config.import_.tag
         found: dict[str, Tagged] = {}
-        for carrier in self.zotero.tagged(tag):
+        for carrier in zotero.tagged(tag):
             # The server's search ignores case; removing the tag does not.
             if not any(t.get("tag") == tag for t in carrier["data"].get("tags", ())):
                 continue
             item = carrier
             for _ in range(3):  # annotation, attachment, item
                 parent = item["data"].get("parentItem")
-                if not parent or (above := self.zotero.item(parent)) is None:
+                if not parent or (above := zotero.item(parent)) is None:
                     break
                 item = above
-            found.setdefault(item["key"], Tagged(item)).carriers.add(carrier["key"])
+            item_id = state_id(zotero.library, item["key"])
+            found.setdefault(item_id, Tagged(zotero, item)).carriers.add(carrier["key"])
         return found
 
-    def _resume(self, record: Record, found: Tagged | None) -> bool:
+    def _resume(self, zotero: Zotero, record: Record, found: Tagged | None) -> bool:
         """Finish an interrupted import. False if it has to start over."""
         if record.stage == "writing":
             if not self._note_exists(record):
                 self.store.drop(record)
                 return False
             self.store.written(record)
-        self._finish(record, found.carriers if found else set())
+        self._finish(zotero, record, found.carriers if found else set())
         return True
 
     def _note_exists(self, record: Record) -> bool:
@@ -114,47 +172,56 @@ class AutoImport:
         if hashlib.sha256(content).hexdigest() == record.sha256:
             return True
         front = re.match(rb"---\n(.*?)\n---", content, re.DOTALL)
-        key = re.escape(record.item.encode())
-        line = rb"""^zotero-key:\s*["']?""" + key + rb"""["']?\s*$"""
-        return bool(front and re.search(line, front[1], re.MULTILINE))
+        if not front:
+            return False
+        library, key = _split(record.item)
+        named = _property(front[1], "zotero-library")
+        return _property(front[1], "zotero-key") == key and named in (None, library)
 
-    def _attempt(self, found: Tagged) -> str:
+    def _attempt(self, item_id: str, found: Tagged) -> str:
         """Import the item once it is quiet. Returns the problem to report meanwhile."""
-        key = found.item["key"]
-        watched = self.store.watched(key)
+        watched = self.store.watched(item_id)
         try:
-            source = self._read(found.item)
+            source = self._read(found)
             signature = _signature(source)
             now = self.clock.now()
             if watched is None or watched.signature != signature:
                 problem = watched.problem if watched else ""
-                self.store.watch(key, Watched(signature, now, problem))
+                self.store.watch(item_id, Watched(signature, now, problem))
                 return problem
             if (now - watched.since).total_seconds() < self.config.import_.interval:
                 return watched.problem
-            self._import(source, found)
+            self._import(item_id, source, found)
+        except PathTaken as error:
+            # Taken by another library's copy just now: the next round has a later time.
+            if error.path not in self._written:
+                self._remember(item_id, error)
+                raise
         except CannotImport as error:
-            if watched := self.store.watched(key):
-                self.store.watch(key, replace(watched, problem=str(error)))
+            self._remember(item_id, error)
             raise
         return ""
 
-    def _read(self, item: dict) -> Source:
+    def _remember(self, item_id: str, error: CannotImport) -> None:
+        if watched := self.store.watched(item_id):
+            self.store.watch(item_id, replace(watched, problem=str(error)))
+
+    def _read(self, found: Tagged) -> Source:
+        item = found.item
         kind = item["data"].get("itemType")
         if kind in ("attachment", "note", "annotation"):
             what = "a file" if kind == "attachment" else f"a {kind}"
             raise CannotImport(f"{what} without a parent item; create a parent item in Zotero")
-        return read_source(self.zotero, item["key"])
+        return read_source(found.zotero, item["key"])
 
-    def _import(self, source: Source, found: Tagged) -> None:
-        key = source.item["key"]
-        note = build_note(self.config, self.templates, self.zotero, self.clock, source)
+    def _import(self, item_id: str, source: Source, found: Tagged) -> None:
+        note = build_note(self.config, self.templates, found.zotero, self.clock, source)
         records: list[Record] = []
 
         def record_intent() -> None:
             records.append(
                 self.store.begin(
-                    key,
+                    item_id,
                     _title(source.item),
                     note.path,
                     hashlib.sha256(note.content).hexdigest(),
@@ -170,15 +237,22 @@ class AutoImport:
                 self.store.drop(record)
             raise
         self.store.written(records[0])
-        log.info("imported %s into %s", key, note.path)
-        self._finish(records[0], found.carriers)
+        self._written.add(note.path)
+        log.info("imported %s into %s", item_id, note.path)
+        self._finish(found.zotero, records[0], found.carriers)
 
-    def _finish(self, record: Record, carriers: set[str]) -> None:
+    def _finish(self, zotero: Zotero, record: Record, carriers: set[str]) -> None:
         """Remove the tag and close the record."""
         for key in sorted({*record.carriers, *carriers}):
-            _remove_tag(self.zotero, key, self.config.import_.tag, lambda: self.clock.stopped)
+            _remove_tag(zotero, key, self.config.import_.tag, lambda: self.clock.stopped)
         self.store.done(record)
         self.store.unwatch(record.item)
+
+
+def _property(front: bytes, name: str) -> str | None:
+    """The value of a one-line property, without quotes; None if it is not there."""
+    line = re.search(rb"^" + name.encode() + rb""":[ \t]*["']?(.*?)["']?[ \t\r]*$""", front, re.M)
+    return line[1].decode("utf-8", "replace") if line else None
 
 
 def _remove_tag(zotero: Zotero, key: str, tag: str, stopped: Callable[[], bool]) -> None:
