@@ -5,3 +5,4 @@ background — those are in the [how-to guides](../how-to/index.md) and the
 [explanation](../explanation/index.md).
 
 - [CLI](cli.md) — the `muninn` command.
+- [Configuration](configuration.md) — config file, keys, defaults and environment variables.

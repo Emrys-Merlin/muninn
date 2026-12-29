@@ -84,6 +84,7 @@ nav:
   - Reference:
       - reference/index.md
       - CLI: reference/cli.md
+      - Configuration: reference/configuration.md
   - Explanation:
       - explanation/index.md
       - Architecture: explanation/architecture.md

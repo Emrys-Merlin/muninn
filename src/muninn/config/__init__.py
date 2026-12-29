@@ -1,0 +1,87 @@
+"""The TOML config of all jobs: `load_config()` returns it validated and frozen.
+
+To add a section, write its module (see `muninn.config.base`), then add it to `SECTIONS` and
+`Config`. A section named like a Python keyword gets a trailing underscore as attribute
+(`[import]` is `config.import_`).
+"""
+
+import keyword
+import os
+import tomllib
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from muninn.config.base import ConfigError, Secret, Section, read_secret, read_section
+from muninn.config.git import GitSettings
+from muninn.config.vault import VaultSettings
+
+__all__ = [
+    "CONFIG_ENV",
+    "DEFAULT_PATH",
+    "SECTIONS",
+    "Config",
+    "ConfigError",
+    "GitSettings",
+    "Secret",
+    "Section",
+    "VaultSettings",
+    "attribute",
+    "load_config",
+]
+
+CONFIG_ENV = "MUNINN_CONFIG"
+DEFAULT_PATH = Path("/config/config.toml")
+
+SECTIONS: dict[str, type[Section]] = {
+    "vault": VaultSettings,
+    "git": GitSettings,
+}
+
+
+def attribute(section: str) -> str:
+    """The `Config` attribute of the TOML section `section`."""
+    return f"{section}_" if keyword.iskeyword(section) else section
+
+
+@dataclass(frozen=True)
+class Config:
+    path: Path
+    vault: VaultSettings
+    git: GitSettings
+    secrets: Mapping[str, Secret] = field(default_factory=dict)
+    """The secrets that are set, by variable name."""
+
+    def missing(self, section: str) -> list[str]:
+        """What the job of `section` still needs to start."""
+        return getattr(self, attribute(section)).missing(self.secrets)
+
+    def require(self, section: str) -> None:
+        """Raise `ConfigError` unless the job of `section` has all it needs."""
+        if missing := self.missing(section):
+            raise ConfigError("; ".join(missing))
+
+
+def load_config(env: Mapping[str, str] | None = None) -> Config:
+    """Read the file named by `MUNINN_CONFIG`, and the secrets, from `env` or the environment."""
+    env = os.environ if env is None else env
+    path = Path(env.get(CONFIG_ENV) or DEFAULT_PATH)
+    try:
+        document = tomllib.loads(path.read_text(encoding="utf-8"))
+    except OSError as error:
+        raise ConfigError(f"cannot read {path}: {error.strerror} (set {CONFIG_ENV})") from None
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as error:
+        raise ConfigError(f"{path} is not valid TOML: {error}") from None
+    for name in document:
+        if name not in SECTIONS:
+            raise ConfigError(f"{name}: unknown key")
+    sections = {
+        attribute(name): read_section(cls, name, document.get(name, {}))
+        for name, cls in SECTIONS.items()
+    }
+    secrets = {}
+    for cls in SECTIONS.values():
+        for name in cls.secrets:
+            if secret := read_secret(env, name):
+                secrets[name] = secret
+    return Config(path=path, secrets=secrets, **sections)  # ty: ignore[invalid-argument-type]

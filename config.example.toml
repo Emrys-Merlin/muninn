@@ -1,0 +1,36 @@
+# muninn configuration. Every value shown here is the default; a commented line has none.
+# Unknown keys and wrong types are errors. Secrets do not belong in this file.
+
+[vault]
+# The vault folder (absolute path).
+path = "/vault"
+# Name of Obsidian's settings folder inside the vault.
+settings_folder = ".obsidian"
+
+[git]
+# The repository to sync with. No default: `muninn git` does not start without it.
+# remote = "git@git.example.com:someone/vault.git"
+branch = "main"
+# Author of the commits muninn makes.
+author_name = "muninn"
+author_email = "muninn@localhost"
+# Seconds between rounds.
+interval = 60
+# A round waits until no file has changed for this many seconds.
+quiet_time = 30
+# A round stops if one side deleted more files than this.
+deletion_limit = 20
+# Larger files are left out of the commit and reported. In MiB.
+max_file_size_mib = 100
+# Patterns (gitignore syntax) for paths Git leaves alone.
+ignore = []
+# Name of the copy that keeps the other side of a conflict.
+conflict_copy_name = "{stem} (conflict {time}){suffix}"
+# Files of the settings folder that are synced.
+settings_files = [
+    "app.json",
+    "appearance.json",
+    "hotkeys.json",
+    "core-plugins.json",
+    "community-plugins.json",
+]
