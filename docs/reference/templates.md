@@ -75,13 +75,14 @@ Besides Jinja's own:
 ## Images
 
 `image` annotations (selected areas) and `ink` annotations (handwriting) are cut out of the PDF,
-which is downloaded from Zotero storage once per import, at 200 dpi (less for very large pages).
+which is downloaded once per import (from Zotero storage, or for your own library from the
+`import.webdav_url` server), at 200 dpi (less for very large pages).
 Handwriting is drawn onto the page in its colour and width, with 12 points around it; strokes of a
 page whose surroundings touch become one image. The file is
 `<import.image_folder>/<note name>/<annotation key>.png`, named after the first annotation in it.
 
-There is no image, and `missing_image` says why, if the PDF is a linked file, is not in Zotero
-storage (for instance with WebDAV), is larger than `import.max_pdf_size_mib` or cannot be rendered.
+There is no image, and `missing_image` says why, if the PDF is a linked file, is not where it is
+looked for, is in a damaged archive, is larger than `import.max_pdf_size_mib` or cannot be rendered.
 The note is written all the same.
 
 ## File name and path

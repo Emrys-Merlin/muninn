@@ -71,6 +71,10 @@ tag = "to-obsidian"
 interval = 60
 # The libraries to watch: "user" is your own, "group:<id>" a group.
 libraries = ["user"]
+# The WebDAV server Zotero syncs files to, as entered in Zotero. Without it, PDFs come from Zotero.
+# webdav_url = "https://dav.example.com/remote.php/dav"
+# Allow an http:// address. The password then crosses the network unencrypted.
+webdav_allow_http = false
 
 [state]
 # Folder for what muninn keeps between restarts, one subfolder per job. Never inside the vault.

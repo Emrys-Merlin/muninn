@@ -38,7 +38,7 @@ and shows up in `/status`, because an invented key would silently disagree with 
 ## Figures and handwriting are images
 
 Zotero's web API delivers highlights and comments as text, but figures and ink only as positions. muninn
-downloads the PDF from Zotero storage and renders those areas, handwriting included, as images. It does
+downloads the PDF, from Zotero storage or a WebDAV server, and renders those areas, handwriting included, as images. It does
 not try to read the handwriting.
 
 The renderer is pypdfium2, for its permissive license; PyMuPDF is AGPL.

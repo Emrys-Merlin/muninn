@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from http.client import HTTPException
 from typing import NamedTuple, Protocol
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from muninn.clock import Clock
@@ -90,7 +90,8 @@ class _NoRedirects(HTTPRedirectHandler):
 def urllib_transport(
     method: str, url: str, headers: Mapping[str, str], body: bytes | None, limit: int
 ) -> Response:
-    # No error message may contain the URL: download URLs carry a signature.
+    # No error message may contain the URL: download URLs carry a signature. The host is fine.
+    host = urlsplit(url).hostname
     opener = build_opener(_NoRedirects)
     try:
         request = Request(url, data=body, headers=dict(headers), method=method)
@@ -103,14 +104,14 @@ def urllib_transport(
             status = reply.status or 0
             content = reply.read(limit + 1)
     except URLError as error:
-        raise RetryableFailure(f"cannot reach Zotero: {error.reason}") from None
+        raise RetryableFailure(f"cannot reach {host}: {error.reason}") from None
     except (OSError, HTTPException, ValueError) as error:
-        raise RetryableFailure(f"cannot reach Zotero: {type(error).__name__}") from None
+        raise RetryableFailure(f"cannot reach {host}: {type(error).__name__}") from None
     if len(content) > limit:
         raise TooLarge
     length = found.get("content-length", "")
     if method != "HEAD" and length.isdigit() and len(content) < int(length):
-        raise RetryableFailure("cannot reach Zotero: the response was cut off")
+        raise RetryableFailure(f"cannot reach {host}: the response was cut off")
     return Response(status, found, content)
 
 
@@ -124,6 +125,11 @@ class _Account:
     """When Zotero wants to be asked again."""
 
 
+class FileSource(Protocol):
+    def download(self, key: str, limit: int) -> bytes:
+        """The file of an attachment, at most `limit` bytes. Raises `FileUnavailable`."""
+
+
 class HttpZotero:
     """One library, by default the personal one of the API key's owner."""
 
@@ -133,11 +139,14 @@ class HttpZotero:
         clock: Clock,
         transport: Transport = urllib_transport,
         base: str = BASE,
+        files: FileSource | None = None,
     ) -> None:
         self._key = api_key
         self._clock = clock
         self._transport = transport
         self._base = base
+        self._files = files
+        """Where the personal library's files are, if not in Zotero storage."""
         self._account = _Account()
         self.library = PERSONAL
 
@@ -191,6 +200,9 @@ class HttpZotero:
         return True
 
     def download(self, key: str, limit: int) -> bytes:
+        # Files of groups are only ever in Zotero storage.
+        if self._files is not None and self.library == PERSONAL:
+            return self._files.download(key, limit)
         path = f"{self._library()}/items/{quote(key, safe='')}/file"
         try:
             response = self._request("GET", path, limit=limit)

@@ -15,6 +15,9 @@ Volume=muninn-import-state.volume:/state:Z
 EnvironmentFile=%h/.config/muninn/import.env
 Secret=muninn-zotero-api-key,type=mount,uid=1000,gid=1000,mode=0400
 Environment=MUNINN_ZOTERO_API_KEY_FILE=/run/secrets/muninn-zotero-api-key
+# Only if your PDFs are on a WebDAV server (also set them in import.env):
+# Secret=muninn-webdav-user,type=mount,uid=1000,gid=1000,mode=0400
+# Secret=muninn-webdav-password,type=mount,uid=1000,gid=1000,mode=0400
 
 # The unit counts as started once the job is healthy, so that `podman auto-update` rolls back a
 # release that does not get there. A job that waits for you (no login, not adopted) is healthy.

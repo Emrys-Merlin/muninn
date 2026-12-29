@@ -79,6 +79,8 @@ If the repository tracks an ignored file, that file stays there as it is.
 | `tag` | string, one tag | Tag that makes [`import run`](cli.md#import-run) import an item |
 | `interval` | integer ≥ 1 | Seconds between looks at the library, and the time an item must be unchanged |
 | `libraries` | array of strings, each once | Libraries to watch: `"user"`, your own, and `"group:<id>"` |
+| `webdav_url` | string, no credentials | [WebDAV server](../how-to/import-from-zotero.md#pdfs-on-a-webdav-server) holding the PDFs of your own library |
+| `webdav_allow_http` | boolean | Accept an `http://` address |
 
 ## `[state]`
 
@@ -107,6 +109,7 @@ See [Monitoring](monitoring.md) for what these control.
 | `MUNINN_GIT_SSH_KEY` | Secret: the private SSH key for the repository |
 | `OBSIDIAN_AUTH_TOKEN` | Secret: an Obsidian auth token, used instead of the login of `sync setup` |
 | `MUNINN_ZOTERO_API_KEY` | Secret: the Zotero API key; required by `import` |
+| `MUNINN_WEBDAV_USER`, `MUNINN_WEBDAV_PASSWORD` | Secrets: the WebDAV login; required with `import.webdav_url` |
 
 Every secret has a variant with the suffix `_FILE` that names a file holding the value, for mounted
 secrets (`MUNINN_GIT_SSH_KEY_FILE`). Setting both is an error. An empty variable counts as unset.

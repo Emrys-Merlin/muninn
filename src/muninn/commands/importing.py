@@ -5,7 +5,13 @@ import sys
 
 from muninn.clock import Clock, SystemClock
 from muninn.config import Config, load_config
-from muninn.config.zotero import API_KEY, LIBRARY, PERSONAL
+from muninn.config.zotero import (
+    API_KEY,
+    LIBRARY,
+    PERSONAL,
+    WEBDAV_PASSWORD,
+    WEBDAV_USER,
+)
 from muninn.importer import CannotImport
 from muninn.importer.api import HttpZotero, Zotero, ZoteroError
 from muninn.importer.auto import AutoImport
@@ -13,6 +19,7 @@ from muninn.importer.model import read_source
 from muninn.importer.notes import build_note, write_note
 from muninn.importer.render import Templates, check_templates
 from muninn.importer.store import Store
+from muninn.importer.webdav import WebDav
 from muninn.lock import LockHeld
 from muninn.runner import JobRunner, NeedsPerson, RetryableFailure
 
@@ -38,8 +45,11 @@ def _library(value: str) -> str:
 
 
 def client(config: Config, clock: Clock) -> Zotero:
-    secret = config.secrets.get(API_KEY)
-    return HttpZotero(secret.value if secret else None, clock)
+    values = {name: secret.value for name, secret in config.secrets.items()}
+    webdav = None
+    if url := config.import_.webdav_url:
+        webdav = WebDav(url, values.get(WEBDAV_USER), values.get(WEBDAV_PASSWORD))
+    return HttpZotero(values.get(API_KEY), clock, files=webdav)
 
 
 def run_run(_args: argparse.Namespace) -> int:
