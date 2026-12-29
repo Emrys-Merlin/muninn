@@ -32,7 +32,7 @@ muninn import once [--dry-run] <item key>
 
 Writes the [literature note](templates.md) of one item of the personal Zotero library of the API
 key's owner. The note is created, never replaced. With `--dry-run` it is printed with its path and
-nothing is written. Exits with code 1, saying why, if the item cannot be imported.
+nothing is written, and no PDF is downloaded. Exits with code 1, saying why, if the item cannot be imported.
 
 ## health
 

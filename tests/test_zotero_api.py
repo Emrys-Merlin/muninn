@@ -6,7 +6,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from muninn.importer.api import HttpZotero, Response, ZoteroError, urllib_transport
+from muninn.importer.api import (
+    FileUnavailable,
+    HttpZotero,
+    Response,
+    TooLarge,
+    ZoteroError,
+    urllib_transport,
+)
 from muninn.runner import NeedsPerson, RetryableFailure
 
 
@@ -132,3 +139,42 @@ def test_transport_follows_no_redirect() -> None:
         server.server_close()
     assert (response.status, response.headers["location"]) == (302, "/elsewhere?signature=x")
     assert seen == ["/file"]
+
+
+def test_download_follows_the_redirect_without_the_key(clock) -> None:
+    url = "https://files.example.com/x?signature=s"
+    file = Response(200, {}, b"%PDF")
+    zotero, transport = client(clock, WHO, reply(status=302, location=url), file)
+    assert zotero.download("A", 100) == b"%PDF"
+    assert transport.requests[1][1] == "https://api.zotero.org/users/42/items/A/file"
+    assert transport.requests[2][1:3] == (url, {})
+
+
+@pytest.mark.parametrize(
+    ("answers", "error"),
+    [
+        ([reply(status=404)], FileUnavailable),
+        ([reply(status=403)], NeedsPerson),
+        ([reply(status=302, location="http://example.com/x")], RetryableFailure),
+        (
+            [reply(status=302, location="https://e.com/x?sig=s"), reply(status=403)],
+            RetryableFailure,
+        ),
+        ([reply(status=302, location="https://e.com/x?sig=s"), reply(status=404)], FileUnavailable),
+    ],
+)
+def test_download_failures(clock, answers, error) -> None:
+    zotero, _ = client(clock, WHO, *answers)
+    with pytest.raises(error) as raised:
+        zotero.download("A", 100)
+    assert "sig=" not in str(raised.value)
+
+
+def test_download_over_the_limit(clock) -> None:
+    def transport(method, url, headers, body, limit) -> Response:
+        if url.endswith("/keys/current"):
+            return WHO
+        raise TooLarge
+
+    with pytest.raises(FileUnavailable, match="max_pdf_size_mib"):
+        HttpZotero("sekrit", clock, transport).download("A", 1)

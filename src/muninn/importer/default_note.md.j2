@@ -26,8 +26,16 @@ imported: {{ imported }}
 
 ### {{ attachment.title }}
 {% endif %}
-{% for a in attachment.annotations %}
+{% for a in attachment.annotations if not a.grouped or a.comment %}
 
+{% if a.image %}
+![[{{ a.image }}]]
+
+{% elif a.missing_image %}
+> [!warning] Image missing
+{{ a.missing_image | quote }}
+
+{% endif %}
 {% if a.text %}
 {{ a.text | quote }}
 

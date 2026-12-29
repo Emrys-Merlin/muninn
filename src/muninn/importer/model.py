@@ -38,6 +38,12 @@ class Annotation:
     link: str
     tags: tuple[str, ...]
     attachment_key: str
+    image: str = ""
+    """Path in the vault of the image of an image or ink annotation."""
+    missing_image: str = ""
+    """Why there is no image where there should be one."""
+    grouped: bool = False
+    """The handwriting is part of the image of an earlier annotation."""
 
 
 @dataclass(frozen=True)

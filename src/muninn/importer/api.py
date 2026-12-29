@@ -39,6 +39,9 @@ class Zotero(Protocol):
 
     def collection(self, key: str) -> dict | None: ...
 
+    def download(self, key: str, limit: int) -> bytes:
+        """The file of an attachment, at most `limit` bytes. Raises `FileUnavailable`."""
+
 
 class Response(NamedTuple):
     status: int
@@ -51,8 +54,12 @@ Transport = Callable[[str, str, Mapping[str, str], bytes | None, int], Response]
 """`(method, url, headers, body, limit)`. Follows no redirects; reads at most `limit` bytes."""
 
 
-class TooLarge(Exception):
+class TooLarge(ZoteroError):
     """The response is larger than the limit."""
+
+
+class FileUnavailable(Exception):
+    """An attachment's file cannot be had. The message says why."""
 
 
 class _NoRedirects(HTTPRedirectHandler):
@@ -113,6 +120,28 @@ class HttpZotero:
 
     def children(self, key: str) -> list[dict]:
         return self._list(f"items/{quote(key, safe='')}/children", {})
+
+    def download(self, key: str, limit: int) -> bytes:
+        path = f"{self._library()}/items/{quote(key, safe='')}/file"
+        try:
+            response = self._request("GET", path, limit=limit)
+            self._expect(response, 200, 301, 302, 303, 307, 308, 404)
+            for _ in range(ATTEMPTS):
+                if response.status not in (301, 302, 303, 307, 308):
+                    break
+                url = response.headers.get("location", "")
+                if not url.startswith("https://"):
+                    raise RetryableFailure("Zotero redirected the download to no https URL")
+                # Another host: without the API key. The URL is signed, so it is never logged.
+                response = self._transport("GET", url, {}, None, limit)
+        except TooLarge:
+            raise FileUnavailable("the PDF is larger than import.max_pdf_size_mib") from None
+        if response.status == 404:
+            raise FileUnavailable("Zotero storage has no file for this PDF")
+        if response.status != 200:
+            # Also a refusal by the file host, whose links expire.
+            raise RetryableFailure(f"the download failed: {response.status}")
+        return response.body
 
     def _list(self, path: str, parameters: Mapping[str, str]) -> list[dict]:
         found: list[dict] = []
