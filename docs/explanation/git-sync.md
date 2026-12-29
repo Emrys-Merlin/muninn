@@ -45,6 +45,17 @@ Notes, attachments and a chosen set of Obsidian settings: options, appearance, h
 of active plugins. Plugins themselves and their data are left out, because plugin data can contain API
 keys. So are window layouts, which differ per device, and all other hidden files.
 
+What Git cannot or should not store is left out and reported in `/status`: files above a size limit,
+as Git hosts refuse them, and symbolic links, which could lead out of the vault. An ignore pattern in
+the config settles such a report. A version that the repository already has stays there.
+
+A file is committed byte for byte. `.gitattributes` and the user's Git settings have no effect, so
+there is no line ending conversion and no Git LFS.
+
+muninn writes temporary files next to the final ones, with names that start with `.muninn-tmp-`.
+Neither side picks them up: hidden files are out of scope here, and Obsidian Sync skips hidden files
+other than the settings folder. After a crash the next rounds remove them.
+
 A path out of scope is not the same as a deleted file. If the repository already tracks such paths,
 muninn carries them along unchanged in every commit.
 
@@ -54,7 +65,10 @@ A sync tool's worst failure is spreading an accident. A round stops, changes not
 in `/status` when:
 
 - the vault is missing or empty, for instance because a volume is not mounted, or
-- one side deleted more files than a configured limit.
+- one side deleted more files than a configured limit. Files that only moved do not count. For a
+  large clean-up on purpose the operator lifts the limit for a single round.
+
+A file or folder that cannot be read fails the round. It never counts as deleted.
 
 On the first run there is no base, and nothing tells a file missing on one side from one deleted
 there. So muninn does not guess: it lists the differences and waits for the operator to choose.

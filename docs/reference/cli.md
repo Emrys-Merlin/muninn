@@ -93,10 +93,29 @@ start and after an update of the pin. The client's output goes to the log, with 
 client that exits is restarted after `sync.interval` seconds, doubling each time up to
 `status.retry_max`. With `--dry-run` it prints what it would run and exits.
 
+## git once
+
+```text
+muninn git once [--dry-run] [--allow-deletions N]
+```
+
+Commits the vault's current files and pushes them to the configured remote. Before that it waits
+until no file has changed for [`quiet_time`](configuration.md#git), for an hour at most, and for a
+minute at most if another muninn process is working. Remote changes are not merged yet: if the remote
+has commits that the vault does not contain, the command stops.
+
+| Option | Description |
+|---|---|
+| `--dry-run` | List what would be committed; changes nothing and does not wait |
+| `--allow-deletions N` | Raise the `deletion_limit` to N for this one round |
+
+Prints open problems, such as files that are too large. Exits with code 0 if the round worked, even
+with open problems, and 1 if it failed or a guard stopped it.
+
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
 | 0 | Success |
-| 1 | Failure: a bad config, an unhealthy job or a red status |
+| 1 | Failure: a bad config, a failed round, an unhealthy job or a red status |
 | 2 | Wrong usage |

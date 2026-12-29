@@ -10,9 +10,6 @@ key, and every command that reads the config exits with code 1.
 A job checks only what it needs itself: a container that lacks the settings or secrets of another
 job still starts.
 
-The settings of `[git]` are read and validated already; the `git` job that uses them is not
-available yet.
-
 ## Example
 
 Every value shown is the default; a commented line has no default.
@@ -52,6 +49,7 @@ can contain API keys.
 |---|---|---|---|
 | `remote` | string | no credentials in the URL | Repository to sync with; required by `git` |
 | `branch` | string | not empty | Branch to sync |
+| `known_hosts` | string | absolute path | SSH host keys to trust; unset, `~/.ssh/known_hosts` and `/etc/ssh/ssh_known_hosts` |
 | `author_name`, `author_email` | string | not empty | Author of muninn's commits |
 | `interval` | integer | ≥ 1 | Seconds between rounds |
 | `quiet_time` | integer | ≥ 0 | Seconds without a file change before a round |
@@ -63,6 +61,10 @@ can contain API keys.
 
 In `conflict_copy_name`, `{stem}` is the file name without its extension, `{suffix}` the extension
 with its dot, and `{time}` the time of the conflict.
+
+`ignore` applies to files that are in scope anyway (see
+[Two-way Git sync](../explanation/git-sync.md#what-is-in-scope)); it cannot bring hidden files in.
+If the repository tracks an ignored file, that file stays there as it is.
 
 ## `[import]`
 
