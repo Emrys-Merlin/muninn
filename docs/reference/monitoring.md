@@ -3,8 +3,8 @@
 **Reference** — facts to look up, not steps.
 
 Every running job serves both endpoints on its own port (`sync_port`, `import_port`, `git_port` in
-[`[status]`](configuration.md#status)), on all interfaces, without authentication. So far `sync run`
-and `import run` serve them. Why there are two is explained in
+[`[status]`](configuration.md#status)), on all interfaces, without authentication. Why there are two is
+explained in
 [Architecture](../explanation/architecture.md#monitoring).
 
 Paths other than these two answer 404.
@@ -38,6 +38,9 @@ A job is red when:
 | It reports an open problem (at once) | the problem |
 | `attempts` rounds in a row failed | `failed N times in a row: …` |
 | It gave no sign of life when one was due | `overdue: no sign of life since …` |
+
+What to do about the reasons of the `git` job is in
+[Fix the Git sync](../how-to/fix-git-sync.md).
 
 A waiting job gives a sign of life every 30 seconds and is overdue after 5 minutes without one;
 during a round, after `round_limit`.

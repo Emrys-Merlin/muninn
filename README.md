@@ -12,7 +12,7 @@ muninn looks after an [Obsidian](https://obsidian.md) vault on a server, without
 It is one container image with one command per job, so each job runs in its own container with only
 the secrets it needs. Any job can be left out.
 
-> **Status:** just started, nothing usable yet. The plan is the
+> **Status:** just started. The Git sync works; the rest is on its way. The plan is the
 > [MVP milestone](https://github.com/Emrys-Merlin/muninn/milestone/1).
 
 ## Documentation
