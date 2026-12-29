@@ -178,3 +178,25 @@ def test_download_over_the_limit(clock) -> None:
 
     with pytest.raises(FileUnavailable, match="max_pdf_size_mib"):
         HttpZotero("sekrit", clock, transport).download("A", 1)
+
+
+def test_tag_search_and_update(clock) -> None:
+    zotero, transport = client(clock, WHO, reply([]), reply(status=204), reply(status=412))
+    assert zotero.tagged("-x") == []
+    assert zotero.update_tags("A", [{"tag": "b"}], 7)
+    assert not zotero.update_tags("A", [], 7)
+    assert "tag=%5C-x" in transport.requests[1][1]
+    method, url, headers, body = transport.requests[2]
+    assert (method, url) == ("PATCH", "https://api.zotero.org/users/42/items/A")
+    assert headers["If-Unmodified-Since-Version"] == "7"
+    assert json.loads(body or b"") == {"tags": [{"tag": "b"}]}
+
+
+def test_write_access_is_asked_for_until_granted(clock) -> None:
+    read_only = reply({"userID": 42, "access": {"user": {"library": True}}})
+    zotero, transport = client(clock, read_only, WHO)
+    with pytest.raises(NeedsPerson, match="write access"):
+        zotero.check_write()
+    zotero.check_write()
+    zotero.check_write()
+    assert len(transport.requests) == 2

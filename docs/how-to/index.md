@@ -5,6 +5,7 @@ Steps for one task you already know you want to do. Background is in
 
 - **Operate** — [set up Obsidian Sync](set-up-obsidian-sync.md),
   [watch `/status` with an HTTP monitor](watch-status.md).
-- **Import** — [port a Zotero Integration template](port-zotero-integration-template.md).
+- **Import** — [import papers from Zotero](import-from-zotero.md),
+  [port a Zotero Integration template](port-zotero-integration-template.md).
 - **Develop** — [run muninn locally](develop/run-locally.md), [release](develop/release.md),
   [write docs](develop/write-docs.md), [publish the docs site](develop/publish-docs.md).

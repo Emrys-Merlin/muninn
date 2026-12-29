@@ -78,6 +78,7 @@ nav:
       - how-to/index.md
       - Set up Obsidian Sync: how-to/set-up-obsidian-sync.md
       - Watch the status: how-to/watch-status.md
+      - Import papers from Zotero: how-to/import-from-zotero.md
       - Port a Zotero Integration template: how-to/port-zotero-integration-template.md
       - Develop:
           - Run locally: how-to/develop/run-locally.md

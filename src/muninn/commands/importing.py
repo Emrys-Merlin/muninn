@@ -8,9 +8,11 @@ from muninn.config import Config, load_config
 from muninn.config.zotero import API_KEY
 from muninn.importer import CannotImport
 from muninn.importer.api import HttpZotero, Zotero, ZoteroError
+from muninn.importer.auto import AutoImport
 from muninn.importer.model import read_source
 from muninn.importer.notes import build_note, write_note
-from muninn.importer.render import Templates
+from muninn.importer.render import Templates, check_templates
+from muninn.importer.store import Store
 from muninn.lock import LockHeld
 from muninn.runner import JobRunner, NeedsPerson, RetryableFailure
 
@@ -22,11 +24,27 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     once.add_argument("item", help="the item's key in Zotero, 8 letters and digits")
     once.add_argument("--dry-run", action="store_true", help="print the note, write nothing")
     once.set_defaults(run=run_once)
+    run = commands.add_parser("run", help="import tagged items until stopped")
+    run.set_defaults(run=run_run)
 
 
 def client(config: Config, clock: Clock) -> Zotero:
     secret = config.secrets.get(API_KEY)
     return HttpZotero(secret.value if secret else None, clock)
+
+
+def run_run(_args: argparse.Namespace) -> int:
+    config = load_config()
+    check_templates(config)
+    runner = JobRunner("import", config)
+    store = Store(runner.state_folder / "import.db")
+    zotero = client(config, runner.clock)
+    auto = AutoImport(config, Templates(config), zotero, runner.clock, store)
+    try:
+        runner.run(auto.round, config.import_.interval)
+    finally:
+        store.close()
+    return 0
 
 
 def run_once(args: argparse.Namespace) -> int:

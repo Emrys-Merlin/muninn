@@ -73,6 +73,8 @@ with its dot, and `{time}` the time of the conflict.
 | `template` | string | Note [template](templates.md), relative to the config's folder; built-in if unset |
 | `image_folder` | string | Folder in the vault for [images](templates.md#images); no hidden parts, `..` or `[ ] \| # ^` |
 | `max_pdf_size_mib` | integer ≥ 1 | Largest PDF that is downloaded, in MiB |
+| `tag` | string, one tag | Tag that makes [`import run`](cli.md#import-run) import an item |
+| `interval` | integer ≥ 1 | Seconds between looks at the library, and the time an item must be unchanged |
 
 ## `[state]`
 
