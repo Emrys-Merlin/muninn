@@ -1,0 +1,60 @@
+# Two-way Git sync
+
+**Explanation** — background and reasons, not steps.
+
+This page describes the design. The parts are built one issue at a time.
+
+Some devices can reach the vault only through Git, others only through Obsidian Sync. `muninn git`
+connects the two. The hard part is not to lose a change when both sides move at once.
+
+## One round
+
+muninn remembers the **base**: the last commit the vault folder is known to contain. Each round:
+
+1. **Wait for quiet.** If a file changed in the last moments, someone is typing or a sync is running.
+2. **Snapshot.** Commit the vault's current files on top of the base.
+3. **Fetch and merge** the remote branch with that snapshot. Git merges in its own data; the vault is
+   not touched.
+4. **Push** the result. If someone else pushed in between, start over from the fetch.
+5. **Apply** to the vault only the files the merge changed, and only where the file still is what
+   was in the snapshot.
+6. **Move the base** to the merged commit, if every file was applied. Otherwise the base becomes the
+   snapshot.
+
+Step 6 is what makes it safe. If a note is edited between snapshot and apply, muninn leaves it alone,
+and the next round merges that edit against the snapshot it was based on. The same holds after a
+crash at any point: an older base only means that Git sees some changes on both sides, and equal
+changes merge cleanly. A base that is too new would instead look as if the vault had undone the
+remote's changes.
+
+muninn never force-pushes and never rewrites history.
+
+## Conflicts
+
+Edits to different parts of a note merge by themselves. When they overlap:
+
+- The vault's version keeps the name. The remote's version is saved next to it as a **conflict copy**.
+  Both reach all devices, and [`/status`](architecture.md#monitoring) reports it until the copy is gone.
+- If one side changed a file and the other deleted it, the changed file stays.
+- **Settings files are not merged line by line**, because half of one JSON file and half of another is
+  a broken file. The vault's version wins; the other one remains in the Git history.
+
+## What is in scope
+
+Notes, attachments and a chosen set of Obsidian settings: options, appearance, hotkeys, and the lists
+of active plugins. Plugins themselves and their data are left out, because plugin data can contain API
+keys. So are window layouts, which differ per device, and all other hidden files.
+
+A path out of scope is not the same as a deleted file. If the repository already tracks such paths,
+muninn carries them along unchanged in every commit.
+
+## Guards
+
+A sync tool's worst failure is spreading an accident. A round stops, changes nothing and reports itself
+in `/status` when:
+
+- the vault is missing or empty, for instance because a volume is not mounted, or
+- one side deleted more files than a configured limit.
+
+On the first run there is no base, and nothing tells a file missing on one side from one deleted
+there. So muninn does not guess: it lists the differences and waits for the operator to choose.
