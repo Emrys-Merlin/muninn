@@ -42,6 +42,28 @@ muninn status
 Prints the body of [`/status`](monitoring.md#status), computed from the status folder; no job needs
 to be running. Exits with code 0 if all is well, else 1.
 
+## sync setup
+
+```text
+muninn sync setup [--dry-run]
+```
+
+Installs the client if needed, logs in to Obsidian, asks for the remote vault and applies the
+options of [`[sync]`](configuration.md#sync). Needs a terminal. A running `sync run` stops its
+client meanwhile and starts it again afterwards. With `--dry-run` it prints what it would run.
+
+## sync run
+
+```text
+muninn sync run [--dry-run]
+```
+
+Keeps `ob sync --continuous` running and serves [`/health` and `/status`](monitoring.md) on
+`sync_port`. It installs the pinned version of Obsidian Headless into the state folder on first
+start and after an update of the pin. The client's output goes to the log, with secrets removed. A
+client that exits is restarted after `sync.interval` seconds, doubling each time up to
+`status.retry_max`. With `--dry-run` it prints what it would run and exits.
+
 ## Exit codes
 
 | Code | Meaning |

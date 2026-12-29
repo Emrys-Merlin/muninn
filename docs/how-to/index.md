@@ -3,6 +3,7 @@
 Steps for one task you already know you want to do. Background is in
 [Explanation](../explanation/index.md), exact options in [Reference](../reference/index.md).
 
-- **Operate** — [watch `/status` with an HTTP monitor](watch-status.md).
+- **Operate** — [set up Obsidian Sync](set-up-obsidian-sync.md),
+  [watch `/status` with an HTTP monitor](watch-status.md).
 - **Develop** — [run muninn locally](develop/run-locally.md), [release](develop/release.md),
   [write docs](develop/write-docs.md), [publish the docs site](develop/publish-docs.md).
