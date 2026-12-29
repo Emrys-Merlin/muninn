@@ -18,6 +18,11 @@ means does not need `muninn sync`.
 
 The jobs never call each other. They meet in the vault folder, and in a small shared status folder.
 
+In the [deployment units](../reference/deployment.md) the three containers form one Podman pod. They
+run the same image at the same version and are updated together: they share the status folder and the
+config, so a mix of versions would have to understand each other's files and keys. All three therefore
+follow one major tag, and going back to an earlier version means going back with all of them.
+
 ## Where data lives
 
 | Path | Content |

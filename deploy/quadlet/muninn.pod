@@ -1,0 +1,18 @@
+# The pod of muninn's jobs. Start it, and with it the jobs: systemctl --user start muninn-pod
+[Unit]
+Description=muninn
+
+[Pod]
+PodName=muninn
+# The image runs as user 1000. This makes that user the one who runs podman, so the volumes and the
+# config folder belong to you on the host and are writable in the containers.
+UserNS=keep-id:uid=1000,gid=1000
+# Keep the pod while a job restarts, also when it is the only one.
+PodmanArgs=--exit-policy=continue
+# /status and /health have no authentication. Publish one job's port only, on one address of this
+# host: 127.0.0.1 for a monitor on this machine, else a private (LAN or VPN) address. 8081 is sync,
+# 8082 import, 8083 git; any running job answers /status for all.
+# PublishPort=127.0.0.1:8081:8081
+
+[Install]
+WantedBy=default.target
