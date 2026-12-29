@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# uv / venv
+.venv/
+
+# Tool caches
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local runtime data
+*.sqlite
+*.sqlite3
+*.db
+.env
+
+# Docs build output
+site/
+
+# Local runs: a test vault and state
+/vault/
+/state/
+
+# Local config (config.example.toml stays in the repo)
+/config.toml
