@@ -34,3 +34,23 @@ settings_files = [
     "core-plugins.json",
     "community-plugins.json",
 ]
+
+[state]
+# Folder for what muninn keeps between restarts, one subfolder per job. Never inside the vault.
+folder = "/state"
+
+[status]
+# Folder shared by all jobs, one status file each.
+folder = "/status"
+# The jobs /status expects. Leave out the ones you do not run.
+jobs = ["sync", "import", "git"]
+# Failed attempts in a row before /status turns red.
+attempts = 3
+# Longest pause in seconds between retries after failures.
+retry_max = 900
+# A round that takes longer than this many seconds counts as hung.
+round_limit = 3600
+# HTTP port of each job. They must differ.
+sync_port = 8081
+import_port = 8082
+git_port = 8083

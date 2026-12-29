@@ -1,0 +1,23 @@
+import pytest
+from fakes import FakeClock
+
+from muninn.config import CONFIG_ENV, Config, load_config
+
+
+@pytest.fixture
+def clock() -> FakeClock:
+    return FakeClock()
+
+
+@pytest.fixture
+def config(tmp_path, monkeypatch) -> Config:
+    """A config with temporary state and status folders that expects only the git job."""
+    path = tmp_path / "config.toml"
+    path.write_text(
+        f'[state]\nfolder = "{tmp_path}/state"\n'
+        f'[status]\nfolder = "{tmp_path}/status"\njobs = ["git"]\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv(CONFIG_ENV, str(path))
+    monkeypatch.setenv("MUNINN_GIT_SSH_KEY", "hunter2")
+    return load_config()

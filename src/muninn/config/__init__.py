@@ -14,7 +14,10 @@ from pathlib import Path
 
 from muninn.config.base import ConfigError, Secret, Section, read_secret, read_section
 from muninn.config.git import GitSettings
+from muninn.config.state import StateSettings
+from muninn.config.status import StatusSettings
 from muninn.config.vault import VaultSettings
+from muninn.redact import Redactor
 
 __all__ = [
     "CONFIG_ENV",
@@ -25,6 +28,8 @@ __all__ = [
     "GitSettings",
     "Secret",
     "Section",
+    "StateSettings",
+    "StatusSettings",
     "VaultSettings",
     "attribute",
     "load_config",
@@ -36,6 +41,8 @@ DEFAULT_PATH = Path("/config/config.toml")
 SECTIONS: dict[str, type[Section]] = {
     "vault": VaultSettings,
     "git": GitSettings,
+    "state": StateSettings,
+    "status": StatusSettings,
 }
 
 
@@ -49,8 +56,14 @@ class Config:
     path: Path
     vault: VaultSettings
     git: GitSettings
+    state: StateSettings
+    status: StatusSettings
     secrets: Mapping[str, Secret] = field(default_factory=dict)
     """The secrets that are set, by variable name."""
+
+    def redactor(self) -> Redactor:
+        """A redactor that knows the configured secrets."""
+        return Redactor(secret.value for secret in self.secrets.values())
 
     def missing(self, section: str) -> list[str]:
         """What the job of `section` still needs to start."""

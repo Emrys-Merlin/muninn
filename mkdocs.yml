@@ -76,6 +76,7 @@ nav:
       - tutorials/index.md
   - How-to guides:
       - how-to/index.md
+      - Watch the status: how-to/watch-status.md
       - Develop:
           - Run locally: how-to/develop/run-locally.md
           - Release: how-to/develop/release.md
@@ -85,6 +86,7 @@ nav:
       - reference/index.md
       - CLI: reference/cli.md
       - Configuration: reference/configuration.md
+      - Monitoring: reference/monitoring.md
   - Explanation:
       - explanation/index.md
       - Architecture: explanation/architecture.md
