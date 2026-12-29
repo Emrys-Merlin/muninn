@@ -1,0 +1,78 @@
+[project]
+name = "muninn"
+dynamic = ["version"]
+description = "Keeps an Obsidian vault in sync with Git and imports literature notes from Zotero, without a desktop app"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Emrys-Merlin" }]
+requires-python = ">=3.14"
+# Runtime libraries are added by the issue that first needs them, so uv.lock only ever holds what
+# the code uses.
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/Emrys-Merlin/muninn"
+Documentation = "https://github.com/Emrys-Merlin/muninn/tree/main/docs"
+Source = "https://github.com/Emrys-Merlin/muninn"
+
+[project.scripts]
+muninn = "muninn:main"
+
+[dependency-groups]
+dev = [
+    "prek>=0.5.4",
+    "pytest>=9.1.1",
+    "ruff>=0.16.10",
+    "ty>=0.0.84",
+]
+# Docs site (`uv run --group docs zensical serve`). Zensical is pre-1.0: pinned exactly.
+docs = [
+    "zensical==0.0.71",
+]
+
+[build-system]
+requires = ["hatchling>=1.27", "hatch-vcs>=0.5"]
+build-backend = "hatchling.build"
+
+# The version comes from the latest `vX.Y.Z` git tag (see .github/workflows/release.yml). Without
+# git (container build) it comes from SETUPTOOLS_SCM_PRETEND_VERSION_FOR_MUNINN.
+[tool.hatch.version]
+source = "vcs"
+# Lets setuptools-scm match the per-package SETUPTOOLS_SCM_PRETEND_VERSION_FOR_MUNINN.
+raw-options = { dist_name = "muninn" }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/muninn"]
+
+[tool.uv]
+# Rebuild the project when a commit or tag changes the version, not only when pyproject.toml does.
+cache-keys = [
+    { file = "pyproject.toml" },
+    { git = { commit = true, tags = true } },
+    { env = "SETUPTOOLS_SCM_PRETEND_VERSION_FOR_MUNINN" },
+]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort
+    "UP",  # pyupgrade
+    "B",   # flake8-bugbear
+    "SIM", # flake8-simplify
+    "RUF", # ruff-specific
+    "C90", # mccabe complexity (default max 10)
+    "BLE", # flake8-blind-except
+    "PT",  # flake8-pytest-style
+    "DTZ", # flake8-datetimez: no naive datetimes
+    "TRY400", # logger.exception rather than logger.error inside except
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers", "--strict-config"]

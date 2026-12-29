@@ -1,0 +1,7 @@
+# Reference
+
+Exact facts to look up: every command, option, key and environment variable. No steps and no
+background — those are in the [how-to guides](../how-to/index.md) and the
+[explanation](../explanation/index.md).
+
+- [CLI](cli.md) — the `muninn` command.

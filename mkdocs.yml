@@ -1,0 +1,91 @@
+# Docs site, built with Zensical (`uv run --group docs zensical serve`). Zensical reads this
+# MkDocs-format file, so Material for MkDocs could build it too. Conventions:
+# docs/how-to/develop/write-docs.md.
+site_name: muninn
+site_description: Keeps an Obsidian vault in sync with Git and imports literature notes from Zotero
+# Where the site is published (docs/how-to/develop/publish-docs.md).
+site_url: https://emrys-merlin.github.io/muninn/
+repo_url: https://github.com/Emrys-Merlin/muninn
+repo_name: Emrys-Merlin/muninn
+edit_uri: edit/main/docs/
+
+theme:
+  name: material
+  language: en
+  features:
+    - content.action.edit
+    - content.code.copy
+    - navigation.footer
+    - navigation.indexes
+    - navigation.instant
+    - navigation.path
+    - navigation.sections
+    - navigation.tabs
+    - navigation.top
+    - navigation.tracking
+    - search.highlight
+  palette:
+    - media: "(prefers-color-scheme)"
+      toggle:
+        icon: lucide/sun-moon
+        name: Switch to light mode
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: deep purple
+      accent: amber
+      toggle:
+        icon: lucide/sun
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: deep purple
+      accent: amber
+      toggle:
+        icon: lucide/moon
+        name: Switch to system preference
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.keys
+  - pymdownx.snippets:
+      # `--8<-- "config.example.toml"` includes repo files; a missing file fails the build.
+      base_path: ["."]
+      check_paths: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+
+nav:
+  - Home: index.md
+  - Tutorials:
+      - tutorials/index.md
+  - How-to guides:
+      - how-to/index.md
+      - Develop:
+          - Run locally: how-to/develop/run-locally.md
+          - Release: how-to/develop/release.md
+          - Write docs: how-to/develop/write-docs.md
+          - Publish the docs site: how-to/develop/publish-docs.md
+  - Reference:
+      - reference/index.md
+      - CLI: reference/cli.md
+  - Explanation:
+      - explanation/index.md
+      - Architecture: explanation/architecture.md
+      - Two-way Git sync: explanation/git-sync.md
+      - Decisions: explanation/decisions.md
