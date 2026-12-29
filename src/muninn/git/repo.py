@@ -11,7 +11,7 @@ import shlex
 import signal
 import subprocess
 import tempfile
-from collections.abc import Generator, Iterable
+from collections.abc import Callable, Generator, Iterable
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -67,6 +67,10 @@ class Entry(NamedTuple):
 
 Tree = dict[str, Entry]
 """All files of a commit by path. Paths that are not UTF-8 contain surrogate escapes."""
+
+
+Conflicts = dict[str, dict[int, Entry]]
+"""Conflicting files by path, with the versions of the merge base (1), ours (2) and theirs (3)."""
 
 
 @dataclass(frozen=True)
@@ -200,6 +204,64 @@ class Repo:
             if code:
                 errors.seek(0)
                 raise GitError(self._describe("fast-import", errors.read()))
+
+    @contextmanager
+    def blobs(self) -> Generator[Callable[[str], bytes]]:
+        """A function that returns the content of a file by its ID."""
+        with subprocess.Popen(
+            self._command("cat-file", "--batch"),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env=self._env(),
+            start_new_session=True,
+        ) as process:
+            stdin, stdout = process.stdin, process.stdout
+            assert stdin is not None
+            assert stdout is not None
+
+            def read(oid: str) -> bytes:
+                stdin.write(f"{oid}\n".encode())
+                stdin.flush()
+                header = stdout.readline().split()
+                if len(header) != 3:
+                    raise GitError(f"the object {oid} is missing in {self.path}")
+                data = stdout.read(int(header[2]))
+                stdout.read(1)
+                if blob_id(data) != oid:
+                    raise GitError(f"the object {oid} in {self.path} is damaged")
+                return data
+
+            yield read
+
+    # Merging
+
+    def merge_base(self, ours: str, theirs: str) -> str | None:
+        result = self._git("merge-base", ours, theirs, ok=(0, 1))
+        return result.out.decode().split()[0] if result.code == 0 else None
+
+    def merge_tree(self, ours: str, theirs: str, *, renames: bool) -> tuple[str, Conflicts]:
+        """Merge two commits. Returns the tree, which may hold conflict markers, and conflicts."""
+        result = self._git(
+            "-c",
+            f"merge.renames={str(renames).lower()}",
+            "-c",
+            "merge.directoryRenames=false",
+            "merge-tree",
+            "--write-tree",
+            "--no-messages",
+            "-z",
+            ours,
+            theirs,
+            ok=(0, 1),
+        )
+        tree, *lines = result.out.split(b"\0")
+        conflicts: Conflicts = {}
+        for line in filter(None, lines):
+            meta, path = line.split(b"\t", 1)
+            mode, oid, stage = meta.decode().split()
+            conflicts.setdefault(os.fsdecode(path), {})[int(stage)] = Entry(mode, oid)
+        return tree.decode(), conflicts
 
     # The remote
 

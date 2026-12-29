@@ -72,21 +72,13 @@ def test_tracked_paths_out_of_scope_stay(synced: World) -> None:
     git(synced.clone, "update-index", "--add", "--cacheinfo", f"160000,{'1' * 40},Sub")
     git(synced.clone, "commit", "-m", "Submodule")
     git(synced.clone, "push", "origin", "HEAD:main")
-    adopt_remote(synced)
+    synced.round()
     synced.write({"Note.md": "changed\n", "Folder/Other.md": None})
     assert synced.round() == []
     tree = git(synced.remote, "ls-tree", "-r", "main").decode()
     assert f"160000 commit {'1' * 40}\tSub" in tree
     files = {p for p in tree.splitlines() if "160000" not in p}
     assert {line.split("\t")[1] for line in files} == {"Note.md", *carried}
-
-
-def adopt_remote(world: World) -> None:
-    """Make the remote's commit the base, as if muninn had applied it."""
-    world.sync.repo.fetch()
-    commit = world.sync.repo.ref("refs/muninn/remote")
-    assert commit
-    world.sync.repo.update_ref("refs/muninn/base", commit)
 
 
 def test_bytes_are_committed_as_they_are(world: World, tmp_path, monkeypatch) -> None:
@@ -250,21 +242,12 @@ def test_name_that_is_not_utf8(synced: World) -> None:
 
 def test_note_where_the_repository_has_a_folder(synced: World) -> None:
     synced.commit({"Topic/.keep": ""})
-    adopt_remote(synced)
+    synced.round()
     synced.write({"Topic": "a note without extension"})
     problems = synced.round()
     assert problems is not None
     assert problems[0].startswith("Topic is not synced")
     assert synced.tracked() == {**SEED, "Topic/.keep": ""}
-
-
-def test_remote_with_other_commits(synced: World) -> None:
-    synced.commit({"New.md": "x"})
-    synced.write({"Note.md": "changed\n"})
-    before = synced.commits()
-    with pytest.raises(NeedsPerson, match="commits that the vault does not contain"):
-        synced.round()
-    assert synced.commits() == before
 
 
 def test_waits_for_quiet(synced: World) -> None:

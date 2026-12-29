@@ -8,6 +8,8 @@ from pathlib import Path
 
 from muninn.clock import Clock
 from muninn.config import Config
+from muninn.git.apply import Applier
+from muninn.git.merge import ConflictNames, Merger
 from muninn.git.repo import BASE, GitError, Repo, Stopped, Tree
 from muninn.git.scope import Scope, show
 from muninn.git.snapshot import Snapshot, Snapshots, deletions
@@ -16,6 +18,8 @@ from muninn.runner import NeedsPerson, RetryableFailure
 
 log = logging.getLogger(__name__)
 
+ATTEMPTS = 5
+"""How often a round merges again because the remote has moved."""
 PATIENCE = 3600
 """Seconds of constant change in the vault after which waiting for quiet counts as a failure."""
 
@@ -32,6 +36,8 @@ class GitSync:
         self.scope = Scope(config, self.repo.ignored)
         self.vault = Vault(config.vault.path, self.scope)
         self._snapshots = Snapshots(self.repo, self.vault, self.scope, config.git.max_file_size_mib)
+        self._applier = Applier(self.repo, self.vault, self.scope)
+        self._names = ConflictNames(config.git.conflict_copy_name)
         self._busy_since: datetime | None = None
         self.pause = 0.0
         """After a skipped round: seconds until the vault may be quiet."""
@@ -72,18 +78,72 @@ class GitSync:
         snapshot = self._snapshot(self.repo.tree(base) if base else {})
         if snapshot is None:
             return None
-        remote = self.repo.fetch()
-        if remote and not (base and self.repo.is_ancestor(remote, base)):
-            raise NeedsPerson(
-                "the repository has commits that the vault does not contain; "
-                "this version of muninn cannot merge them"
-            )
-        commit = self._commit(snapshot, base, limit)
-        if commit != remote and not self._dry and not self.repo.push(commit):
-            raise RetryableFailure("the remote changed during the round")
+        ours = self._commit(snapshot, base, limit)
+        merged = self._integrate(snapshot, ours, limit)
+        problems = snapshot.problems() + self._apply(snapshot, merged)
         if not self._dry:
             self.repo.tidy()
-        return snapshot.problems()
+        return problems
+
+    def _integrate(self, snapshot: Snapshot, ours: str, limit: int) -> str:
+        """Merge the remote with the snapshot `ours` and push. Returns the resulting commit."""
+        for _ in range(ATTEMPTS):
+            theirs = self.repo.fetch()
+            merged = self._merge(snapshot, ours, theirs) if theirs else ours
+            tree = self.repo.tree(merged)
+            self._check_deletions(snapshot.tree, tree, limit, "the remote")
+            if not self.scope.select(tree):
+                raise NeedsPerson("the remote deleted all files; muninn does not empty the vault")
+            if merged == theirs or self._dry or self.repo.push(merged):
+                return merged
+            log.info("the remote changed during the round; merging again")
+        raise RetryableFailure(f"the remote changed {ATTEMPTS} times during the round")
+
+    def _merge(self, snapshot: Snapshot, ours: str, theirs: str) -> str:
+        """The commit that contains both `ours` and `theirs`."""
+        if self.repo.is_ancestor(theirs, ours):
+            return ours
+        their_tree = self.repo.tree(theirs)
+        merger = Merger(
+            self.scope,
+            self._names,
+            self._clock.now(),
+            snapshot.tree,
+            their_tree,
+            snapshot.scan.names,
+        )
+        if self.repo.is_ancestor(ours, theirs):
+            tree = merger.fit(dict(their_tree))
+            if tree == their_tree:
+                return theirs
+        else:
+            tree = merger.merge(self.repo, ours, theirs)
+        message = "Merge the vault with the remote\n"
+        if merger.copies:
+            message += "\nConflict copies:\n" + "".join(f"- {show(c)}\n" for c in merger.copies)
+            for copy in merger.copies:
+                log.warning("conflict: the remote's version is in %s", show(copy))
+        return self.repo.commit(self.repo.write_tree(tree), [ours, theirs], message)
+
+    def _apply(self, snapshot: Snapshot, merged: str) -> list[str]:
+        """Bring the merge into the vault. Returns the open problems."""
+        tree = self.repo.tree(merged)
+        changed = self.scope.select(p for p, _ in snapshot.tree.items() ^ tree.items())
+        added, deleted = changed - snapshot.tree.keys(), changed - tree.keys()
+        self._note("vault", added=added, changed=changed - added - deleted, deleted=deleted)
+        if self._dry:
+            return self._conflicts(snapshot.scan.names | added)
+        applied = self._applier.apply(snapshot, tree)
+        if applied.complete:
+            # Too early, and the next round would take what is missing for the vault's own change
+            # and undo it on the remote. Until then the base is the snapshot.
+            self.repo.update_ref(BASE, merged)
+        return applied.problems() + self._conflicts(applied.names)
+
+    def _conflicts(self, names: set[str]) -> list[str]:
+        return [
+            f"open conflict: {show(name)}" for name in sorted(names) if self._names.matches(name)
+        ]
 
     def _snapshot(self, base: Tree) -> Snapshot | None:
         """The vault as it is now, or None if it is not quiet."""

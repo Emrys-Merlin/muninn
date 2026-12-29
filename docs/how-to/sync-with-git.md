@@ -1,8 +1,8 @@
-# Push the vault to a Git remote
+# Sync the vault with a Git remote
 
 **How-to guide** — steps for one task you already know you want to do.
 
-Give muninn access to one repository and push the vault there for the first time.
+Give muninn access to one repository and sync the vault with it for the first time.
 
 1. Create an empty repository on your Git host.
 2. Create a key that is used for nothing else:
@@ -23,13 +23,13 @@ Give muninn access to one repository and push the vault there for the first time
 5. Set `remote`, `branch` and `known_hosts` in [`[git]`](../reference/configuration.md#git).
 6. Pass the private key as a mounted secret, with `MUNINN_GIT_SSH_KEY_FILE` naming the file. Its
    permissions do not matter: muninn uses a private copy in its state folder.
-7. Look at what would be committed:
+7. Look at what would happen:
 
     ```sh
     muninn git once --dry-run
     ```
 
-8. If a file is listed that should stay out of Git, add a pattern to `ignore`. Then push:
+8. If a file is listed that should stay out of Git, add a pattern to `ignore`. Then sync:
 
     ```sh
     muninn git once

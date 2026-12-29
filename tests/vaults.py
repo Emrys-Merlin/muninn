@@ -71,16 +71,18 @@ class World:
             if path.is_file() and not path.is_symlink()
         }
 
-    def commit(self, files: Files, *, push: bool = True) -> None:
+    def commit(self, files: Files) -> None:
         """Someone else changes files through Git."""
+        self.pull()
+        _write(self.clone, files)
+        git(self.clone, "add", "-A")
+        git(self.clone, "commit", "--allow-empty", "-m", "Someone else's change")
+        git(self.clone, "push", "origin", "HEAD:main")
+
+    def pull(self) -> None:
         git(self.clone, "fetch", "origin")
         if self.commits():
             git(self.clone, "checkout", "-B", "main", "origin/main")
-        _write(self.clone, files)
-        git(self.clone, "add", "-A")
-        git(self.clone, "commit", "-m", "Someone else's change")
-        if push:
-            git(self.clone, "push", "origin", "HEAD:main")
 
     def tracked(self) -> dict[str, str]:
         """The files on the remote."""
@@ -106,5 +108,7 @@ def _write(folder: Path, files: Files) -> None:
         if content is None:
             path.unlink()
             continue
+        if path.is_dir():
+            path.rmdir()
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content.encode() if isinstance(content, str) else content)

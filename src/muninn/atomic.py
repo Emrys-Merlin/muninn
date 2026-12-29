@@ -7,20 +7,27 @@ ignore it), is flushed to disk and then moved into place. A crash can leave the 
 import os
 import stat
 import tempfile
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager, suppress
 from pathlib import Path
 
 TEMP_PREFIX = ".muninn-tmp-"
 
 
-def atomic_write(path: Path, data: bytes, *, mode: int = 0o644) -> None:
-    """Create or replace `path`. A replaced file keeps its permissions; `mode` is for new ones."""
+def atomic_write(
+    path: Path, data: bytes, *, mode: int = 0o644, check: Callable[[], None] | None = None
+) -> None:
+    """Create or replace `path`. A replaced file keeps its permissions; `mode` is for new ones.
+
+    `check` runs at the last moment before the replacement and can prevent it by raising.
+    """
     with suppress(FileNotFoundError):
         mode = stat.S_IMODE(path.stat().st_mode)
     with _temporary(path, data, mode) as temporary:
+        if check:
+            check()
         os.replace(temporary, path)
-        _sync_folder(path.parent)
+        sync_folder(path.parent)
 
 
 def atomic_create(path: Path, data: bytes, *, mode: int = 0o644) -> None:
@@ -28,7 +35,7 @@ def atomic_create(path: Path, data: bytes, *, mode: int = 0o644) -> None:
     with _temporary(path, data, mode) as temporary:
         # Unlike a rename, a hard link fails if the target exists.
         os.link(temporary, path)
-        _sync_folder(path.parent)
+        sync_folder(path.parent)
 
 
 @contextmanager
@@ -46,7 +53,8 @@ def _temporary(path: Path, data: bytes, mode: int) -> Generator[Path]:
         temporary.unlink(missing_ok=True)
 
 
-def _sync_folder(folder: Path) -> None:
+def sync_folder(folder: Path) -> None:
+    """Make sure that changes to the list of files in `folder` survive a power cut."""
     descriptor = os.open(folder, os.O_RDONLY)
     try:
         os.fsync(descriptor)

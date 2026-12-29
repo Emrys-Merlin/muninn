@@ -60,7 +60,8 @@ can contain API keys.
 | `settings_files` | array of strings | inside the settings folder | Settings files that are synced |
 
 In `conflict_copy_name`, `{stem}` is the file name without its extension, `{suffix}` the extension
-with its dot, and `{time}` the time of the conflict.
+with its dot, and `{time}` the time of the conflict in UTC, such as `2026-01-31T12-00-00`. An open
+conflict is recognised by this name, so settle open conflicts before you change the setting.
 
 `ignore` applies to files that are in scope anyway (see
 [Two-way Git sync](../explanation/git-sync.md#what-is-in-scope)); it cannot bring hidden files in.
