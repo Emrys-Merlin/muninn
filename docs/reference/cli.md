@@ -24,6 +24,16 @@ Validates the [config](configuration.md) and prints the resolved settings as TOM
 it says only whether it is set, and it lists what a job still needs to start. Exits with code 1 on a
 bad config; a job that lacks something does not make the config bad.
 
+## import once
+
+```text
+muninn import once [--dry-run] <item key>
+```
+
+Writes the [literature note](templates.md) of one item of the personal Zotero library of the API
+key's owner. The note is created, never replaced. With `--dry-run` it is printed with its path and
+nothing is written. Exits with code 1, saying why, if the item cannot be imported.
+
 ## health
 
 ```text

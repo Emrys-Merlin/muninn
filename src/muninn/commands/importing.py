@@ -1,0 +1,52 @@
+"""`muninn import`: literature notes from Zotero."""
+
+import argparse
+import sys
+
+from muninn.clock import Clock, SystemClock
+from muninn.config import Config, load_config
+from muninn.config.zotero import API_KEY
+from muninn.importer import CannotImport
+from muninn.importer.api import HttpZotero, Zotero, ZoteroError
+from muninn.importer.model import read_source
+from muninn.importer.notes import build_note, write_note
+from muninn.importer.render import Templates
+from muninn.lock import LockHeld
+from muninn.runner import JobRunner, NeedsPerson, RetryableFailure
+
+
+def register(subparsers: argparse._SubParsersAction) -> None:
+    parser = subparsers.add_parser("import", help="write literature notes from Zotero")
+    commands = parser.add_subparsers(metavar="command", required=True)
+    once = commands.add_parser("once", help="write the note of one item")
+    once.add_argument("item", help="the item's key in Zotero, 8 letters and digits")
+    once.add_argument("--dry-run", action="store_true", help="print the note, write nothing")
+    once.set_defaults(run=run_once)
+
+
+def client(config: Config, clock: Clock) -> Zotero:
+    secret = config.secrets.get(API_KEY)
+    return HttpZotero(secret.value if secret else None, clock)
+
+
+def run_once(args: argparse.Namespace) -> int:
+    config = load_config()
+    clock = SystemClock()
+    templates = Templates(config)
+    zotero = client(config, clock)
+    try:
+        if args.dry_run:
+            note = build_note(config, templates, zotero, clock, read_source(zotero, args.item))
+            print(f"would write {note.path}:\n")
+            print(note.content.decode("utf-8"), end="")
+            return 0
+        with JobRunner("import", config, clock).lock():
+            note = build_note(config, templates, zotero, clock, read_source(zotero, args.item))
+            write_note(config, note)
+    except (CannotImport, ZoteroError, NeedsPerson, RetryableFailure, LockHeld, OSError) as error:
+        print(
+            f"muninn: cannot import {args.item}: {config.redactor()(str(error))}", file=sys.stderr
+        )
+        return 1
+    print(f"wrote {note.path}")
+    return 0

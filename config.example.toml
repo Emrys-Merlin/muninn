@@ -52,6 +52,14 @@ settings_files = [
     "community-plugins.json",
 ]
 
+[import]
+# Folder in the vault for new literature notes.
+folder = "Literature Notes"
+# File name of a note without ".md", a Jinja template like the note itself.
+name = "{{ now.strftime('%Y-%m-%dT%H-%M-%S') }}_{{ citekey }}"
+# Note template, a file in the folder of this config. Without it, the built-in one is used.
+# template = "literature-note.md.j2"
+
 [state]
 # Folder for what muninn keeps between restarts, one subfolder per job. Never inside the vault.
 folder = "/state"

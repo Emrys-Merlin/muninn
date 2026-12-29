@@ -1,4 +1,5 @@
 import pytest
+from fake_zotero import FakeZotero
 from fakes import FakeClock
 
 from muninn.config import CONFIG_ENV, Config, load_config
@@ -21,3 +22,8 @@ def config(tmp_path, monkeypatch) -> Config:
     monkeypatch.setenv(CONFIG_ENV, str(path))
     monkeypatch.setenv("MUNINN_GIT_SSH_KEY", "hunter2")
     return load_config()
+
+
+@pytest.fixture
+def zotero() -> FakeZotero:
+    return FakeZotero()
