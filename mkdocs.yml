@@ -78,6 +78,7 @@ nav:
       - how-to/index.md
       - Set up Obsidian Sync: how-to/set-up-obsidian-sync.md
       - Sync the vault with a Git remote: how-to/sync-with-git.md
+      - Connect an existing repository: how-to/connect-existing-repository.md
       - Watch the status: how-to/watch-status.md
       - Resolve a conflict: how-to/resolve-conflict.md
       - Import papers from Zotero: how-to/import-from-zotero.md

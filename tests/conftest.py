@@ -34,3 +34,14 @@ def zotero() -> FakeZotero:
 def world(tmp_path, config, clock) -> World:
     """An empty vault and an empty remote."""
     return World(tmp_path, config, clock)
+
+
+@pytest.fixture
+def cli(world: World, monkeypatch) -> World:
+    """The world's settings as a config file, for the command itself."""
+    monkeypatch.setattr("muninn.commands.git.SystemClock", lambda: world.clock)
+    text = world.config.path.read_text()
+    world.config.path.write_text(
+        f'[vault]\npath = "{world.vault}"\n[git]\nremote = "{world.remote}"\nquiet_time = 0\n{text}'
+    )
+    return world

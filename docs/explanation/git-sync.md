@@ -81,4 +81,6 @@ in `/status` when:
 A file or folder that cannot be read fails the round. It never counts as deleted.
 
 On the first run there is no base, and nothing tells a file missing on one side from one deleted
-there. So muninn does not guess: it lists the differences and waits for the operator to choose.
+there. So muninn does not guess: it lists the differences and waits for the operator to choose:
+either a commit that the vault is known to have contained, which becomes the base, or to keep all files
+of both sides. See [Connect an existing repository](../how-to/connect-existing-repository.md).
