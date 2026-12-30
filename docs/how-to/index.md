@@ -3,7 +3,8 @@
 Steps for one task you already know you want to do. Background is in
 [Explanation](../explanation/index.md), exact options in [Reference](../reference/index.md).
 
-- **Set up** — [sync the vault with a Git remote](sync-with-git.md).
+- **Set up** — [sync the vault with a Git remote](sync-with-git.md),
+  [connect an existing repository](connect-existing-repository.md).
 - **Operate** — [set up Obsidian Sync](set-up-obsidian-sync.md),
   [watch `/status` with an HTTP monitor](watch-status.md),
   [resolve a conflict](resolve-conflict.md).

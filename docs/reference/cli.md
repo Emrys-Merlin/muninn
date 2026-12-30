@@ -93,13 +93,33 @@ start and after an update of the pin. The client's output goes to the log, with 
 client that exits is restarted after `sync.interval` seconds, doubling each time up to
 `status.retry_max`. With `--dry-run` it prints what it would run and exits.
 
+## git adopt
+
+```text
+muninn git adopt [--base COMMIT | --keep-all] [--dry-run] [--allow-deletions N]
+```
+
+Connects the vault to the repository. It is needed once, before `git once`; a second
+time it is refused. How to choose is explained in
+[Connect an existing repository](../how-to/connect-existing-repository.md).
+
+| Option | Description |
+|---|---|
+| *(none)* | If the remote is empty, push the vault. Otherwise list the files that are only in the vault, only in the repository or different in both, and change nothing |
+| `--base COMMIT` | The vault last matched this commit of the branch: merge what both sides changed since then |
+| `--keep-all` | Keep the files of both sides. Where they differ, the vault's version keeps the name and the repository's becomes a conflict copy; for settings files, the vault's version wins |
+| `--dry-run` | Show what would happen; changes nothing |
+| `--allow-deletions N` | As for `git once` |
+
+Exits with code 0 if the two are connected or the differences were listed, else 1.
+
 ## git once
 
 ```text
 muninn git once [--dry-run] [--allow-deletions N]
 ```
 
-Runs one round of the [two-way sync](../explanation/git-sync.md): commits the vault's current files,
+Needs [`git adopt`](#git-adopt) first. Runs one round of the [two-way sync](../explanation/git-sync.md): commits the vault's current files,
 merges the remote branch, pushes, and brings the remote's changes into the vault. Before that it waits
 until no file has changed for [`quiet_time`](configuration.md#git), for an hour at most, and for a
 minute at most if another muninn process is working.

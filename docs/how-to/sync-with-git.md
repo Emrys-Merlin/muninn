@@ -4,7 +4,10 @@
 
 Give muninn access to one repository and sync the vault with it for the first time.
 
-1. Create an empty repository on your Git host.
+If the repository already has content, follow the steps up to the key and the config, then go on with
+[Connect an existing repository](connect-existing-repository.md).
+
+1. Create an empty repository on your Git host, without a README.
 2. Create a key that is used for nothing else:
 
     ```sh
@@ -26,13 +29,16 @@ Give muninn access to one repository and sync the vault with it for the first ti
 7. Look at what would happen:
 
     ```sh
-    muninn git once --dry-run
+    muninn git adopt --dry-run
     ```
 
-8. If a file is listed that should stay out of Git, add a pattern to `ignore`. Then sync:
+8. If a file is listed that should stay out of Git, add a pattern to `ignore`. Then connect the
+   two, which pushes the vault:
 
     ```sh
-    muninn git once
+    muninn git adopt
     ```
 
 If the command reports files that are too large, either move them out of the vault or ignore them.
+
+From now on [`muninn git once`](../reference/cli.md#git-once) syncs both ways.

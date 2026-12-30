@@ -1,8 +1,9 @@
 """One round of the `git` job."""
 
 import logging
-from collections.abc import Generator, Sequence
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
@@ -24,6 +25,19 @@ PATIENCE = 3600
 """Seconds of constant change in the vault after which waiting for quiet counts as a failure."""
 
 
+@dataclass(frozen=True)
+class Differences:
+    """The files of a vault and a repository that are not connected yet."""
+
+    vault: list[str]
+    """Only in the vault."""
+    repository: list[str]
+    """Only in the repository."""
+    both: list[str]
+    """In both, with different content."""
+    problems: list[str]
+
+
 class GitSync:
     def __init__(
         self, config: Config, clock: Clock, folder: Path | None = None, *, dry: bool = False
@@ -39,6 +53,8 @@ class GitSync:
         self._applier = Applier(self.repo, self.vault, self.scope)
         self._names = ConflictNames(config.git.conflict_copy_name)
         self._busy_since: datetime | None = None
+        self._allow = "run `muninn git once --allow-deletions {}`"
+        """How a person lets a large deletion through."""
         self.pause = 0.0
         """After a skipped round: seconds until the vault may be quiet."""
         self.plan: list[str] = []
@@ -56,12 +72,53 @@ class GitSync:
         `allow_deletions` raises the deletion limit for this round.
         """
         limit = max(self._config.git.deletion_limit, allow_deletions)
+        return self._guarded(lambda: self._round(limit))
+
+    def adopt(
+        self, base: str | None = None, *, keep_all: bool = False, allow_deletions: int = 0
+    ) -> Sequence[str] | None:
+        """Connect the vault and the repository, and sync. The result is that of a round.
+
+        If the remote has content, it takes a choice: `base` is a commit that the vault contains, or
+        `keep_all` combines both sides.
+        """
+        limit = max(self._config.git.deletion_limit, allow_deletions)
+        self._allow = "repeat the command with `--allow-deletions {}`"
+        return self._guarded(lambda: self._adopt(base, keep_all, limit))
+
+    def prefetch(self) -> None:
+        """Download the remote into muninn's own data, where a rehearsal finds it."""
+        self.repo.prepare()
+        self.repo.fetch()
+
+    def compare(self) -> Differences | None:
+        """How the vault and the remote differ; None if the remote is empty. For a rehearsal."""
+        return self._guarded(self._compare)
+
+    def _compare(self) -> Differences | None:
+        self._refuse_second_adoption()
+        theirs = self._remote_branch()
+        if theirs is None:
+            return None
+        their_tree = self.repo.tree(theirs)
+        snapshot = self._own_files(their_tree)
+        assert snapshot is not None, "a rehearsal does not wait for quiet"
+        ours, theirs_too = snapshot.tree, self._in_scope(their_tree)
+        return Differences(
+            vault=sorted(ours.keys() - theirs_too.keys()),
+            repository=sorted(theirs_too.keys() - ours.keys() - snapshot.left_out.keys()),
+            both=sorted(p for p in ours.keys() & theirs_too.keys() if ours[p] != theirs_too[p]),
+            problems=snapshot.problems(),
+        )
+
+    def _guarded[T](self, work: Callable[[], T | None]) -> T | None:
+        """What all rounds have in common before and after the work."""
         self.plan.clear()
         try:
             self.repo.prepare()
             if not self._dry:
                 self.vault.remove_leftovers(self._clock.now())
-            return self._round(limit)
+            return work()
         except VaultBusy as error:
             if self._dry:
                 raise RetryableFailure("the vault is changing right now") from error
@@ -75,31 +132,110 @@ class GitSync:
 
     def _round(self, limit: int) -> Sequence[str] | None:
         base = self.repo.ref(BASE)
+        if base is None:
+            raise NeedsPerson(
+                "the vault is not connected to the repository yet; run `muninn git adopt`"
+            )
+        return self._sync_from(base, limit)
+
+    def _sync_from(self, base: str | None, limit: int) -> Sequence[str] | None:
+        """A round for a vault known to contain `base`, or nothing that the remote has."""
         snapshot = self._snapshot(self.repo.tree(base) if base else {})
         if snapshot is None:
             return None
         ours = self._commit(snapshot, base, limit)
         merged = self._integrate(snapshot, ours, limit)
+        return self._finish(snapshot, merged)
+
+    def _finish(self, snapshot: Snapshot, merged: str) -> list[str]:
         problems = snapshot.problems() + self._apply(snapshot, merged)
         if not self._dry:
             self.repo.tidy()
         return problems
 
-    def _integrate(self, snapshot: Snapshot, ours: str, limit: int) -> str:
-        """Merge the remote with the snapshot `ours` and push. Returns the resulting commit."""
+    def _adopt(self, base: str | None, keep_all: bool, limit: int) -> Sequence[str] | None:
+        self._refuse_second_adoption()
+        theirs = self._remote_branch()
+        if theirs is None:
+            if base:
+                raise NeedsPerson("the remote is empty, so there is no commit to start from")
+            return self._sync_from(None, limit)
+        if keep_all:
+            return self._combine(theirs, limit)
+        if base is None:
+            raise NeedsPerson(
+                "the remote already has content; choose `--base <commit>` or `--keep-all`"
+            )
+        commit = self.repo.ref(base)
+        if commit is None or not self.repo.is_ancestor(commit, theirs):
+            raise NeedsPerson(f"{base} is not a commit of the branch {self._config.git.branch}")
+        return self._sync_from(commit, limit)
+
+    def _combine(self, theirs: str, limit: int) -> Sequence[str] | None:
+        """Adopt by keeping the files of both sides."""
+        their_tree = self.repo.tree(theirs)
+        snapshot = self._own_files(their_tree, may_be_empty=True)
+        if snapshot is None:
+            return None
+        if snapshot.tree == self._in_scope(their_tree):
+            self.repo.update_ref(BASE, theirs)
+            return self._finish(snapshot, theirs)
+        changed = {path for path in snapshot.tree if snapshot.tree[path] != their_tree.get(path)}
+        added = changed - their_tree.keys()
+        self._note("commit", added=added, changed=changed - added)
+        # A history of its own for the vault: the two sides have nothing in common.
+        message = "Vault before it was connected to the repository\n"
+        ours = self.repo.commit(self.repo.write_tree(snapshot.tree), [], message)
+        merged = self._integrate(snapshot, ours, limit, union=True)
+        # Only now: before the push, the remote knows nothing of `ours`, and no later round could
+        # merge the two. After a kill in between, the adoption is simply repeated.
+        self.repo.update_ref(BASE, ours)
+        return self._finish(snapshot, merged)
+
+    def _own_files(self, their_tree: Tree, *, may_be_empty: bool = False) -> Snapshot | None:
+        """A snapshot of nothing but the vault, with names spelled as the remote does."""
+        snapshot = self._snapshot(their_tree, may_be_empty=may_be_empty)
+        if snapshot:
+            own = snapshot.disk.keys() - snapshot.left_out.keys()
+            snapshot.tree = {path: entry for path, entry in snapshot.tree.items() if path in own}
+        return snapshot
+
+    def _in_scope(self, tree: Tree) -> Tree:
+        return {path: tree[path] for path in self.scope.select(tree) if tree[path].regular}
+
+    def _refuse_second_adoption(self) -> None:
+        if self.repo.ref(BASE):
+            raise NeedsPerson("the vault is already connected to the repository")
+
+    def _remote_branch(self) -> str | None:
+        """The remote's commit, or None if the remote is empty."""
+        theirs = self.repo.fetch()
+        if theirs is None and (heads := self.repo.remote_heads()):
+            names = ", ".join(sorted(head.removeprefix("refs/heads/") for head in heads))
+            raise NeedsPerson(
+                f"the remote has no branch {self._config.git.branch}, but these: {names}; "
+                "check git.branch"
+            )
+        return theirs
+
+    def _integrate(self, snapshot: Snapshot, ours: str, limit: int, *, union: bool = False) -> str:
+        """Merge the remote with the snapshot `ours` and push. Returns the resulting commit.
+
+        With `union`, the two have no common history, and all files of both are kept.
+        """
         for _ in range(ATTEMPTS):
             theirs = self.repo.fetch()
-            merged = self._merge(snapshot, ours, theirs) if theirs else ours
+            merged = self._merge(snapshot, ours, theirs, union=union) if theirs else ours
             tree = self.repo.tree(merged)
             self._check_deletions(snapshot.tree, tree, limit, "the remote")
-            if not self.scope.select(tree):
+            if self.scope.select(snapshot.tree) and not self.scope.select(tree):
                 raise NeedsPerson("the remote deleted all files; muninn does not empty the vault")
             if merged == theirs or self._dry or self.repo.push(merged):
                 return merged
             log.info("the remote changed during the round; merging again")
         raise RetryableFailure(f"the remote changed {ATTEMPTS} times during the round")
 
-    def _merge(self, snapshot: Snapshot, ours: str, theirs: str) -> str:
+    def _merge(self, snapshot: Snapshot, ours: str, theirs: str, *, union: bool) -> str:
         """The commit that contains both `ours` and `theirs`."""
         if self.repo.is_ancestor(theirs, ours):
             return ours
@@ -112,7 +248,11 @@ class GitSync:
             their_tree,
             snapshot.scan.names,
         )
-        if self.repo.is_ancestor(ours, theirs):
+        parents = [ours, theirs]
+        if union:
+            tree = merger.union()
+            parents.reverse()  # The history of the repository continues.
+        elif self.repo.is_ancestor(ours, theirs):
             tree = merger.fit(dict(their_tree))
             if tree == their_tree:
                 return theirs
@@ -123,7 +263,7 @@ class GitSync:
             message += "\nConflict copies:\n" + "".join(f"- {show(c)}\n" for c in merger.copies)
             for copy in merger.copies:
                 log.warning("conflict: the remote's version is in %s", show(copy))
-        return self.repo.commit(self.repo.write_tree(tree), [ours, theirs], message)
+        return self.repo.commit(self.repo.write_tree(tree), parents, message)
 
     def _apply(self, snapshot: Snapshot, merged: str) -> list[str]:
         """Bring the merge into the vault. Returns the open problems."""
@@ -145,10 +285,10 @@ class GitSync:
             f"open conflict: {show(name)}" for name in sorted(names) if self._names.matches(name)
         ]
 
-    def _snapshot(self, base: Tree) -> Snapshot | None:
+    def _snapshot(self, base: Tree, *, may_be_empty: bool = False) -> Snapshot | None:
         """The vault as it is now, or None if it is not quiet."""
         scan = self.vault.scan()
-        if not scan.files and not scan.left_out:
+        if not scan.files and not scan.left_out and not may_be_empty:
             raise NeedsPerson(f"the vault {self.vault.path} is empty; is the volume mounted?")
         now = self._clock.now()
         # A distant time in the future means that the clock was set back, not a change.
@@ -174,6 +314,7 @@ class GitSync:
         new = snapshot.tree
         self._check_deletions(old, new, limit, "the vault")
         if base and new == old:
+            self.repo.update_ref(BASE, base)
             return base
         added, deleted = new.keys() - old.keys(), old.keys() - new.keys()
         changed = {path for path in new.keys() & old.keys() if new[path] != old[path]}
@@ -190,7 +331,7 @@ class GitSync:
             names = ", ".join(show(path) for path in gone[:5]) + (", …" if len(gone) > 5 else "")
             raise NeedsPerson(
                 f"{side} deleted {len(gone)} files, more than the limit of {limit}: {names}. "
-                f"If that is right, run `muninn git once --allow-deletions {len(gone)}`"
+                f"If that is right, {self._allow.format(len(gone))}"
             )
 
     def _note(self, action: str, **paths: set[str]) -> None:

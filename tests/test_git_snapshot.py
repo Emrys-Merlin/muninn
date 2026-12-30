@@ -339,20 +339,13 @@ def test_hung_command_times_out(world: World, monkeypatch, tmp_path) -> None:
         world.round()
 
 
-@pytest.fixture
-def cli(world: World, monkeypatch) -> World:
-    """The world's settings as a config file, for the command itself."""
-    text = world.config.path.read_text()
-    world.config.path.write_text(
-        f'[vault]\npath = "{world.vault}"\n[git]\nremote = "{world.remote}"\nquiet_time = 0\n{text}'
-    )
-    return world
-
-
 def test_once(cli: World, capsys) -> None:
     cli.write(SEED)
-    assert main(["git", "once"]) == 0
+    assert main(["git", "adopt"]) == 0
     assert cli.tracked() == SEED
+    cli.write({"Note.md": "changed\n"})
+    assert main(["git", "once"]) == 0
+    assert cli.tracked() == {**SEED, "Note.md": "changed\n"}
     cli.write({"Note.md": None, "Folder/Other.md": None})
     assert main(["git", "once"]) == 1
     assert "is empty" in capsys.readouterr().err
@@ -360,11 +353,11 @@ def test_once(cli: World, capsys) -> None:
 
 def test_dry_run_changes_nothing(cli: World, capsys) -> None:
     cli.write(SEED)
-    assert main(["git", "once", "--dry-run"]) == 0
+    assert main(["git", "adopt", "--dry-run"]) == 0
     assert capsys.readouterr().out == "commit: added Folder/Other.md\ncommit: added Note.md\n"
     assert cli.commits() == []
     assert not cli.config.state.folder.exists()
-    main(["git", "once"])
+    main(["git", "adopt"])
     capsys.readouterr()
     cli.write({"Note.md": "changed", "Folder/Other.md": None})
     base = cli.sync.repo.ref("refs/muninn/base")

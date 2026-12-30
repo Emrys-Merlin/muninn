@@ -9,6 +9,7 @@ from pathlib import Path
 from fakes import FakeClock
 
 from muninn.config import Config
+from muninn.git.repo import BASE
 from muninn.git.sync import GitSync
 
 type Files = Mapping[str, str | bytes | None]
@@ -99,6 +100,9 @@ class World:
         return git(self.remote, "log", "--all", "--format=%H").decode().split()
 
     def round(self, allow_deletions: int = 0) -> Sequence[str] | None:
+        """A round; the first one connects the vault to the empty remote."""
+        if not self.sync.repo.path.exists() or self.sync.repo.ref(BASE) is None:
+            return self.sync.adopt(allow_deletions=allow_deletions)
         return self.sync.round(allow_deletions)
 
 
