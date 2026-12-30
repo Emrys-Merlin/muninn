@@ -40,7 +40,7 @@ interval = 60
 quiet_time = 30
 # A round stops if one side deleted more files than this.
 deletion_limit = 20
-# Larger files are left out of the commit and reported. In MiB.
+# Larger files are left out of the commit, or not downloaded from Git LFS, and reported. In MiB.
 max_file_size_mib = 100
 # Patterns (gitignore syntax) for paths Git leaves alone.
 ignore = []

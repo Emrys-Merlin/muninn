@@ -44,6 +44,8 @@ _CONFIG = {
     "http.lowSpeedTime": "60",
 }
 _POLL = 0.2
+_NOISE = ("hint:", "Fetching reference", "Uploading LFS objects")
+"""Lines of Git's messages that do not say what went wrong."""
 
 
 class GitError(RetryableFailure):
@@ -258,12 +260,41 @@ class Repo:
             "filter",
             input=b"".join(os.fsencode(path) + b"\0" for path in paths),
         ).out
-        fields = out.split(b"\0")
+        fields = out.split(b"\0")  # Path, attribute and value in turn.
         return {
             os.fsdecode(path)
             for path, value in zip(fields[::3], fields[2::3], strict=False)
             if value == b"lfs"
         }
+
+    # Git LFS
+
+    def lfs_fetch(self, oids: Iterable[str], config: str) -> str:
+        """Download the content of the pointers `oids` into `lfs_file`. Returns what went wrong."""
+        # Git LFS downloads what a commit needs, so it gets one that needs just these.
+        tree = {str(number): Entry(REGULAR, oid) for number, oid in enumerate(oids)}
+        commit = self.commit(self.write_tree(tree), [], "Files to download\n")
+        result = self._lfs("fetch", "origin", commit, config=config)
+        return "" if result.code == 0 else result.error
+
+    def lfs_push(self, digests: Iterable[str], config: str) -> None:
+        """Upload `lfs_file` for each of `digests`."""
+        result = self._lfs("push", "--object-id", "origin", *digests, config=config)
+        if result.code:
+            raise GitError(result.error)
+
+    def lfs_file(self, digest: str) -> Path:
+        """Where Git LFS keeps the content with this SHA-256."""
+        return self.path / "lfs" / "objects" / digest[:2] / digest[2:4] / digest
+
+    def _lfs(self, *args: str, config: str) -> _Result:
+        options = [f"remote.origin.url={self._settings.remote}", "lfs.locksverify=false"]
+        # Git LFS itself would look for this file in a branch that is checked out.
+        url = self._git("config", f"--blob={config}:.lfsconfig", "--get", "lfs.url", ok=None)
+        if url.code == 0:
+            options.append(f"lfs.url={url.out.decode(errors='replace').strip()}")
+        options = [part for option in options for part in ("-c", option)]
+        return self._git(*options, "lfs", *args, ok=None, interruptible=True)
 
     # Merging
 
@@ -409,7 +440,7 @@ class Repo:
 
     def _describe(self, name: str, error: bytes) -> str:
         lines = [line.strip() for line in error.decode(errors="replace").splitlines()]
-        text = " / ".join(line for line in lines if line and not line.startswith("hint:"))
+        text = " / ".join(line for line in lines if line and not line.startswith(_NOISE))
         return self._redactor(f"git {name} failed: {text[-1000:] or 'no message'}")
 
     def _command(self, *args: str) -> list[str]:

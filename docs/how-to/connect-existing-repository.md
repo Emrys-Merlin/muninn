@@ -7,7 +7,7 @@ Connect a vault and a repository that both already have notes. The repository ke
 Access to the repository is set up as in [Sync the vault with a Git remote](sync-with-git.md), steps 2
 to 6.
 
-The repository must not use Git LFS; muninn stops if it does.
+If the repository uses Git LFS, read [what that needs](sync-with-git.md#git-lfs).
 
 ## Stop other tools first
 

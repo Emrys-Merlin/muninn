@@ -10,6 +10,7 @@ from pathlib import Path
 from muninn.clock import Clock
 from muninn.config import Config
 from muninn.git.apply import Applier
+from muninn.git.lfs_store import LfsStore
 from muninn.git.merge import ConflictNames, Merger
 from muninn.git.repo import BASE, GitError, Repo, Stopped, Tree
 from muninn.git.scope import Scope, show
@@ -49,11 +50,11 @@ class GitSync:
         self.repo = Repo(folder or config.state.job_folder("git"), config, clock, config.redactor())
         self.scope = Scope(config, self.repo.ignored)
         self.vault = Vault(config.vault.path, self.scope)
-        self._snapshots = Snapshots(self.repo, self.vault, self.scope, config.git.max_file_size_mib)
-        self._applier = Applier(self.repo, self.vault, self.scope)
+        self._lfs = LfsStore(self.repo, dry=dry)
+        size = config.git.max_file_size_mib
+        self._snapshots = Snapshots(self.repo, self._lfs, self.vault, self.scope, size)
+        self._applier = Applier(self.repo, self._lfs, self.vault, self.scope, size)
         self._names = ConflictNames(config.git.conflict_copy_name)
-        self._without_lfs: str | None = None
-        """The last commit found to be free of Git LFS."""
         self._busy_since: datetime | None = None
         self._allow = "run `muninn git once --allow-deletions {}`"
         """How a person lets a large deletion through."""
@@ -103,7 +104,7 @@ class GitSync:
         if theirs is None:
             return None
         their_tree = self.repo.tree(theirs)
-        snapshot = self._own_files(their_tree)
+        snapshot = self._own_files(their_tree, theirs)
         assert snapshot is not None, "a rehearsal does not wait for quiet"
         ours, theirs_too = snapshot.tree, self._in_scope(their_tree)
         return Differences(
@@ -142,9 +143,7 @@ class GitSync:
 
     def _sync_from(self, base: str | None, limit: int) -> Sequence[str] | None:
         """A round for a vault known to contain `base`, or nothing that the remote has."""
-        if base:
-            self._refuse_lfs(base)
-        snapshot = self._snapshot(self.repo.tree(base) if base else {})
+        snapshot = self._snapshot(self.repo.tree(base) if base else {}, base)
         if snapshot is None:
             return None
         ours = self._commit(snapshot, base, limit)
@@ -183,7 +182,7 @@ class GitSync:
     def _combine(self, theirs: str, limit: int) -> Sequence[str] | None:
         """Adopt by keeping the files of both sides."""
         their_tree = self.repo.tree(theirs)
-        snapshot = self._own_files(their_tree, may_be_empty=True)
+        snapshot = self._own_files(their_tree, theirs, may_be_empty=True)
         if snapshot is None:
             return None
         if snapshot.tree == self._in_scope(their_tree):
@@ -201,9 +200,11 @@ class GitSync:
         self.repo.update_ref(BASE, ours)
         return self._finish(snapshot, merged)
 
-    def _own_files(self, their_tree: Tree, *, may_be_empty: bool = False) -> Snapshot | None:
+    def _own_files(
+        self, their_tree: Tree, theirs: str, *, may_be_empty: bool = False
+    ) -> Snapshot | None:
         """A snapshot of nothing but the vault, with names spelled as the remote does."""
-        snapshot = self._snapshot(their_tree, may_be_empty=may_be_empty)
+        snapshot = self._snapshot(their_tree, theirs, may_be_empty=may_be_empty)
         if snapshot:
             own = snapshot.disk.keys() - snapshot.left_out.keys()
             snapshot.tree = {path: entry for path, entry in snapshot.tree.items() if path in own}
@@ -225,28 +226,7 @@ class GitSync:
                 f"the remote has no branch {self._config.git.branch}, but these: {names}; "
                 "check git.branch"
             )
-        if theirs:
-            self._refuse_lfs(theirs)
         return theirs
-
-    def _refuse_lfs(self, commit: str) -> None:
-        """Stop if `commit` keeps files in Git LFS.
-
-        The vault would get the pointers in place of the files, and Git the files in place of the
-        pointers.
-        """
-        if commit == self._without_lfs:
-            return
-        tree = self._in_scope(self.repo.tree(commit))
-        pointers = self.repo.pointers(entry.oid for entry in tree.values())
-        found = self.repo.lfs_paths(commit, tree)
-        found |= {path for path, entry in tree.items() if entry.oid in pointers}
-        if found:
-            raise NeedsPerson(
-                f"the repository keeps {len(found)} files in Git LFS, such as {show(min(found))}; "
-                "muninn does not support that"
-            )
-        self._without_lfs = commit
 
     def _integrate(self, snapshot: Snapshot, ours: str, limit: int, *, union: bool = False) -> str:
         """Merge the remote with the snapshot `ours` and push. Returns the resulting commit.
@@ -255,14 +235,16 @@ class GitSync:
         """
         for _ in range(ATTEMPTS):
             theirs = self.repo.fetch()
-            if theirs:
-                self._refuse_lfs(theirs)
             merged = self._merge(snapshot, ours, theirs, union=union) if theirs else ours
             tree = self.repo.tree(merged)
             self._check_deletions(snapshot.tree, tree, limit, "the remote")
             if self.scope.select(snapshot.tree) and not self.scope.select(tree):
                 raise NeedsPerson("the remote deleted all files; muninn does not empty the vault")
-            if merged == theirs or self._dry or self.repo.push(merged):
+            if merged == theirs or self._dry:
+                return merged
+            # First the content: nobody may ever see a pointer without it.
+            self._lfs.upload(theirs or merged)
+            if self.repo.push(merged):
                 return merged
             log.info("the remote changed during the round; merging again")
         raise RetryableFailure(f"the remote changed {ATTEMPTS} times during the round")
@@ -305,7 +287,7 @@ class GitSync:
         self._note("vault", added=added, changed=changed - added - deleted, deleted=deleted)
         if self._dry:
             return self._conflicts(snapshot.scan.names | added)
-        applied = self._applier.apply(snapshot, tree)
+        applied = self._applier.apply(snapshot, tree, merged)
         if applied.complete:
             # Too early, and the next round would take what is missing for the vault's own change
             # and undo it on the remote. Until then the base is the snapshot.
@@ -317,8 +299,10 @@ class GitSync:
             f"open conflict: {show(name)}" for name in sorted(names) if self._names.matches(name)
         ]
 
-    def _snapshot(self, base: Tree, *, may_be_empty: bool = False) -> Snapshot | None:
-        """The vault as it is now, or None if it is not quiet."""
+    def _snapshot(
+        self, base: Tree, commit: str | None, *, may_be_empty: bool = False
+    ) -> Snapshot | None:
+        """The vault as it is now, or None if it is not quiet. `base` is the tree of `commit`."""
         scan = self.vault.scan()
         if not scan.files and not scan.left_out and not may_be_empty:
             raise NeedsPerson(f"the vault {self.vault.path} is empty; is the volume mounted?")
@@ -327,7 +311,7 @@ class GitSync:
         age = abs((now - scan.changed).total_seconds())
         if age < self._config.git.quiet_time and not self._dry:
             return self._wait_for_quiet(self._config.git.quiet_time - age)
-        snapshot = self._snapshots.take(base, scan, now)
+        snapshot = self._snapshots.take(base, commit, scan, now)
         self._busy_since = None
         return snapshot
 
