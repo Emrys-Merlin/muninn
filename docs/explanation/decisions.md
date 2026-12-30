@@ -14,6 +14,13 @@ Obsidian Headless is free to install from npm, but its package is marked `UNLICE
 right to pass it on. So the image contains Node.js, and `muninn sync` installs a pinned version of
 the client from npm on first start, into its state folder.
 
+Every package is pinned with an integrity hash. One dependency needs a native module that npm does
+not contain; muninn downloads its prebuilt archive and checks it against a hash of its own, instead
+of letting the package's install script fetch it unchecked.
+
+The sync conflict strategy defaults to keeping both versions, where the client's own default is to
+merge: a merge can drop words, a copy cannot.
+
 ## A Zotero tag is the trigger
 
 Tagging works in every Zotero app, needs no open port and queues by itself while muninn is down. After

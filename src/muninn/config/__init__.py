@@ -16,6 +16,7 @@ from muninn.config.base import ConfigError, Secret, Section, read_secret, read_s
 from muninn.config.git import GitSettings
 from muninn.config.state import StateSettings
 from muninn.config.status import StatusSettings
+from muninn.config.sync import SyncSettings
 from muninn.config.vault import VaultSettings
 from muninn.redact import Redactor
 
@@ -30,6 +31,7 @@ __all__ = [
     "Section",
     "StateSettings",
     "StatusSettings",
+    "SyncSettings",
     "VaultSettings",
     "attribute",
     "load_config",
@@ -40,6 +42,7 @@ DEFAULT_PATH = Path("/config/config.toml")
 
 SECTIONS: dict[str, type[Section]] = {
     "vault": VaultSettings,
+    "sync": SyncSettings,
     "git": GitSettings,
     "state": StateSettings,
     "status": StatusSettings,
@@ -55,6 +58,7 @@ def attribute(section: str) -> str:
 class Config:
     path: Path
     vault: VaultSettings
+    sync: SyncSettings
     git: GitSettings
     state: StateSettings
     status: StatusSettings

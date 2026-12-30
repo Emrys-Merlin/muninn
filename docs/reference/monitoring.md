@@ -3,8 +3,8 @@
 **Reference** — facts to look up, not steps.
 
 Every running job serves both endpoints on its own port (`sync_port`, `import_port`, `git_port` in
-[`[status]`](configuration.md#status)), on all interfaces, without authentication. No job is
-available yet; the endpoints come with each of them. Why there are two is explained in
+[`[status]`](configuration.md#status)), on all interfaces, without authentication. So far `sync run`
+serves them; the other jobs get theirs with their commands. Why there are two is explained in
 [Architecture](../explanation/architecture.md#monitoring).
 
 Paths other than these two answer 404.
@@ -46,6 +46,20 @@ After a failure the pause before the next round doubles each time, from the job'
 `retry_max`. A round that was cut off by a crash or a kill counts as a failed attempt.
 
 Secret values and credentials in URLs are replaced by `***` in reasons and logs.
+
+## Reasons of the sync job
+
+| `reason` contains | Meaning |
+|---|---|
+| `not logged in` | No login yet: run [`muninn sync setup`](cli.md#sync-setup) |
+| `sync is not set up` | No remote vault chosen yet: run setup |
+| `rejected the login or the encryption key` | Run setup again |
+| `the vault folder … does not exist` | The vault is not mounted |
+| `Obsidian Headless is not installed` | The download or install failed; it is retried |
+| `the client keeps exiting` | It exited `attempts` times in a row; see the log |
+
+The job judges the client by its process and exit code only: a client that runs but cannot reach
+Obsidian's servers shows in the log, not here.
 
 ## Status files
 

@@ -28,6 +28,24 @@ Every value shown is the default; a commented line has no default.
 | `path` | string | The vault folder, an absolute path |
 | `settings_folder` | string | Name of Obsidian's settings folder, not a path |
 
+## `[sync]`
+
+Options of Obsidian Headless, applied before the client starts. The sync mode is always
+`bidirectional`.
+
+| Key | Type | Allowed | Description |
+|---|---|---|---|
+| `vault` | string | not empty | Remote vault (name or ID) for `sync setup`; asked if not set |
+| `device_name` | string | not empty | Name of this client in the version history |
+| `conflict_strategy` | string | `conflict`, `merge` | What happens to a note changed on both sides: keep both versions, or merge them |
+| `file_types` | array of strings | `image`, `audio`, `video`, `pdf`, `unsupported` | Attachment types that are synced; `unsupported` is every other file |
+| `config_categories` | array of strings | `app`, `appearance`, `appearance-data`, `hotkey`, `core-plugin`, `core-plugin-data`, `community-plugin`, `community-plugin-data` | Setting categories that are synced; empty for none |
+| `interval` | integer | ≥ 5 | Seconds between checks of the client, and first pause before a restart |
+| `stable_after` | integer | ≥ 1 | Seconds the client must keep running to count as working |
+
+The default categories are the settings that are in scope for Git, without plugin data. Plugin data
+can contain API keys.
+
 ## `[git]`
 
 | Key | Type | Allowed | Description |
@@ -71,6 +89,7 @@ See [Monitoring](monitoring.md) for what these control.
 |---|---|
 | `MUNINN_CONFIG` | Path of the config file |
 | `MUNINN_GIT_SSH_KEY` | Secret: the private SSH key for the repository |
+| `OBSIDIAN_AUTH_TOKEN` | Secret: an Obsidian auth token, used instead of the login of `sync setup` |
 
 Every secret has a variant with the suffix `_FILE` that names a file holding the value, for mounted
 secrets (`MUNINN_GIT_SSH_KEY_FILE`). Setting both is an error. An empty variable counts as unset.
