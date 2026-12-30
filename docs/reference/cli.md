@@ -27,11 +27,11 @@ bad config; a job that lacks something does not make the config bad.
 ## import once
 
 ```text
-muninn import once [--dry-run] <item key>
+muninn import once [--dry-run] [--library <library>] <item key>
 ```
 
-Writes the [literature note](templates.md) of one item of the personal Zotero library of the API
-key's owner. The note is created, never replaced. With `--dry-run` it is printed with its path and
+Writes the [literature note](templates.md) of one item of a Zotero library: the personal one of the
+API key's owner, or with `--library group:<id>` a group's. The note is created, never replaced. With `--dry-run` it is printed with its path and
 nothing is written, and no PDF is downloaded. Exits with code 1, saying why, if the item cannot be imported.
 
 ## import run
@@ -40,7 +40,7 @@ nothing is written, and no PDF is downloaded. Exits with code 1, saying why, if 
 muninn import run
 ```
 
-Every `import.interval` seconds, writes a note for each item of the library that has the tag
+Every `import.interval` seconds, writes a note for each item of the `import.libraries` that has the tag
 `import.tag` and then removes that tag. Runs until SIGTERM or SIGINT and serves
 [`/health` and `/status`](monitoring.md) on `status.import_port`. Exits with code 1 at start on a bad
 config or template; everything else is reported by `/status` while it keeps running.
@@ -52,6 +52,8 @@ config or template; everything else is reported by `/status` while it keeps runn
 - An item that cannot be imported keeps the tag and is listed in `/status` with title and reason,
   also while it waits for the next attempt.
 - The trigger tag is left out of the note's `tags`.
+- A library that the key may not write to is listed in `/status`; the others are imported. If no
+  library can be used, the job needs a person.
 
 ## health
 

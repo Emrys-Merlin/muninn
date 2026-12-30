@@ -8,7 +8,7 @@ from pathlib import Path
 from muninn.atomic import atomic_create
 from muninn.clock import Clock
 from muninn.config import Config
-from muninn.importer import CannotImport
+from muninn.importer import CannotImport, PathTaken
 from muninn.importer.api import FileUnavailable, Zotero
 from muninn.importer.images import Area, Unrenderable, areas, render
 from muninn.importer.model import Annotation, Paper, Source, build_paper
@@ -43,7 +43,7 @@ def build_note(
     path = f"{config.import_.folder.strip('/')}/{name}.md"
     # Before the download, which a taken path would waste every round.
     if fetch_files and target(config, path).exists():
-        raise _taken(path)
+        raise PathTaken(path)
     images: dict[str, bytes] = {}
     paper = _with_images(config, zotero, source, paper, name, images, fetch_files)
     content = templates.note(paper, now).encode("utf-8", "replace")
@@ -135,7 +135,7 @@ def write_note(config: Config, note: Note, before: Callable[[], None] = lambda: 
     """
     path = target(config, note.path)
     if path.exists() or path.is_symlink():
-        raise _taken(note.path)
+        raise PathTaken(note.path)
     for relative, content in note.images.items():
         image = target(config, relative)
         image.parent.mkdir(parents=True, exist_ok=True)
@@ -149,8 +149,4 @@ def write_note(config: Config, note: Note, before: Callable[[], None] = lambda: 
     try:
         atomic_create(path, note.content)
     except FileExistsError:
-        raise _taken(note.path) from None
-
-
-def _taken(path: str) -> CannotImport:
-    return CannotImport(f"{path} already exists; muninn never replaces a note")
+        raise PathTaken(note.path) from None

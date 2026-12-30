@@ -1,6 +1,7 @@
 """`muninn import run`: tagged items become notes, then lose the tag."""
 
 import re
+import sqlite3
 from collections.abc import Callable
 from pathlib import Path
 
@@ -339,3 +340,126 @@ def test_run_command(setup, zotero, clock, vault, monkeypatch) -> None:
 def test_bad_settings(setup, settings) -> None:
     with pytest.raises(ConfigError, match="import"):
         setup(settings)
+
+
+BOTH = 'libraries = ["user", "group:77"]'
+
+
+def test_same_key_in_two_libraries_is_imported_independently(setup, zotero, clock, vault) -> None:
+    job = start(setup(BOTH), zotero, clock)
+    group = zotero.for_library("group:77")
+    zotero.paper(tags=[TAG])
+    group.paper(tags=[TAG], title="The group's copy", citationKey="group2024")
+    group.pdf("PDFMAIN1", "PAPER001")
+    group.annotation("ANNOT001", "PDFMAIN1")
+    group.items["PAPER001"]["library"] = {"type": "group", "id": 77, "name": "Corvid lab"}
+
+    assert rounds(job, clock) == []
+
+    theirs, mine = sorted(written(vault), key=lambda p: "group2024" not in p.name)
+    assert 'zotero-library: "user"' in mine.read_text(encoding="utf-8")
+    text = theirs.read_text(encoding="utf-8")
+    assert 'zotero-library: "group:77"' in text
+    assert "zotero://select/groups/77/items/PAPER001" in text
+    assert "zotero://open-pdf/groups/77/items/PDFMAIN1?page=1&annotation=ANNOT001" in text
+    assert tags(zotero, "PAPER001") == tags(group, "PAPER001") == []
+
+
+def test_same_note_name_in_two_libraries_waits_a_round(setup, zotero, clock, vault) -> None:
+    job = start(setup(BOTH), zotero, clock)
+    zotero.paper(tags=[TAG])
+    zotero.for_library("group:77").paper(tags=[TAG])
+    assert rounds(job, clock) == []
+    assert len(written(vault)) == 1
+    assert rounds(job, clock, 1) == []
+    assert len(written(vault)) == 2
+
+
+def test_personal_library_only_by_default(setup, zotero, clock, vault) -> None:
+    job = start(setup(), zotero, clock)
+    zotero.for_library("group:77").paper(tags=[TAG])
+    assert rounds(job, clock) == []
+    assert written(vault) == []
+
+
+def test_library_without_access_does_not_stop_the_others(setup, zotero, clock, vault) -> None:
+    job = start(setup(BOTH), zotero, clock)
+    zotero.paper(tags=[TAG])
+    zotero.for_library("group:77").writable = False
+    assert rounds(job, clock) == [
+        "library group:77: the Zotero API key has no write access to the library"
+    ]
+    assert len(written(vault)) == 1
+    zotero.writable = False
+    with pytest.raises(NeedsPerson, match=r"library user.*library group:77"):
+        job.round()
+
+
+def test_item_that_needs_a_person_does_not_stop_the_others(
+    setup, zotero, clock, vault, monkeypatch
+) -> None:
+    job = start(setup(BOTH), zotero, clock)
+    group = zotero.for_library("group:77")
+    zotero.paper(tags=[TAG])
+    group.paper(tags=[TAG], citationKey="group2024")
+
+    def refused(*args: object) -> bool:
+        raise NeedsPerson("Zotero rejected the API key (403)")
+
+    monkeypatch.setattr(group, "update_tags", refused)
+    problems = rounds(job, clock)
+    assert problems is not None
+    assert "(group:77/PAPER001): Zotero rejected" in problems[0]
+    assert tags(zotero, "PAPER001") == []
+
+
+def test_unreachable_library_keeps_its_record(setup, zotero, clock, vault, monkeypatch) -> None:
+    config = setup(BOTH)
+    group = zotero.for_library("group:77")
+    group.paper(tags=[TAG])
+    job = start(config, zotero, clock)
+    job.round()
+    clock.advance(60)
+    with monkeypatch.context() as patch:
+        kill(patch, job.store, "written", "before")
+        with pytest.raises(Killed):
+            job.round()
+    group.writable = False
+    rounds(start(config, zotero, clock), clock)
+    assert len(job.store.pending()) == 1
+    group.writable = True
+    assert rounds(start(config, zotero, clock), clock) == []
+    assert len(written(vault)) == 1
+    assert tags(group, "PAPER001") == []
+
+
+def test_state_of_an_earlier_version_keeps_working(setup, zotero, clock, vault) -> None:
+    """The database as the first version of `import run` left it, a tag still to be removed."""
+    config = setup(BOTH)
+    zotero.paper(tags=[TAG])
+    state = config.state.job_folder("import")
+    state.mkdir(parents=True)
+    old = sqlite3.connect(state / "import.db", autocommit=True)
+    old.execute(
+        "CREATE TABLE imports (id INTEGER PRIMARY KEY, item TEXT, title TEXT,"
+        " note TEXT, sha256 TEXT, carriers TEXT, stage TEXT, at TEXT)"
+    )
+    old.execute(
+        "CREATE TABLE watched (item TEXT PRIMARY KEY, signature TEXT, since TEXT, problem TEXT)"
+    )
+    old.execute(
+        "INSERT INTO imports VALUES (1, 'PAPER001', 't', 'x.md', 'h', '[\"PAPER001\"]',"
+        " 'written', '2026-01-01T00:00:00+00:00')"
+    )
+    old.close()
+    assert rounds(start(config, zotero, clock), clock) == []
+    assert written(vault) == []
+    assert tags(zotero, "PAPER001") == []
+
+
+@pytest.mark.parametrize(
+    "value", ["[]", '["group:x"]', '["user", "user"]', '["users"]', '["group:0"]']
+)
+def test_bad_libraries(setup, value) -> None:
+    with pytest.raises(ConfigError, match="libraries"):
+        setup(f"libraries = {value}")

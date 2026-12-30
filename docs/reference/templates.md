@@ -28,6 +28,8 @@ Missing values are empty strings or empty lists.
 | `tags` | List of the item's tags as written in Zotero |
 | `collections` | Names of the collections the item is in |
 | `zotero_link` | `zotero://` link that selects the item |
+| `library` | `user` for your own library, `group:<id>` for a group |
+| `library_name` | Name of the group, empty for your own library |
 | `attachments` | The PDFs of the item, oldest first |
 | `annotations` | The annotations of all PDFs, in the same order |
 | `now` | Time of the import (a `datetime` in the container's time zone, `TZ`; UTC by default) |

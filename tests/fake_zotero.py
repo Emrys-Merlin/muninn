@@ -7,13 +7,20 @@ from muninn.runner import NeedsPerson
 
 
 class FakeZotero:
-    def __init__(self) -> None:
+    def __init__(self, library: str = "user") -> None:
+        self.library = library
+        self.others: dict[str, FakeZotero] = {}
         self.items: dict[str, dict] = {}
         self.collections: dict[str, str] = {}
         self.version = 0
         self.files: dict[str, bytes] = {}
         self.downloads: list[str] = []
         self.writable = True
+
+    def for_library(self, library: str) -> FakeZotero:
+        if library == self.library:
+            return self
+        return self.others.setdefault(library, FakeZotero(library))
 
     def add(self, key: str, itemType: str, parent: str | None = None, **data: object) -> dict:
         self.version += 1

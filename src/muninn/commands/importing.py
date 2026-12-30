@@ -5,7 +5,7 @@ import sys
 
 from muninn.clock import Clock, SystemClock
 from muninn.config import Config, load_config
-from muninn.config.zotero import API_KEY
+from muninn.config.zotero import API_KEY, LIBRARY, PERSONAL
 from muninn.importer import CannotImport
 from muninn.importer.api import HttpZotero, Zotero, ZoteroError
 from muninn.importer.auto import AutoImport
@@ -23,9 +23,18 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     once = commands.add_parser("once", help="write the note of one item")
     once.add_argument("item", help="the item's key in Zotero, 8 letters and digits")
     once.add_argument("--dry-run", action="store_true", help="print the note, write nothing")
+    once.add_argument(
+        "--library", default=PERSONAL, type=_library, help='"user" (default) or "group:<id>"'
+    )
     once.set_defaults(run=run_once)
     run = commands.add_parser("run", help="import tagged items until stopped")
     run.set_defaults(run=run_run)
+
+
+def _library(value: str) -> str:
+    if not LIBRARY.fullmatch(value):
+        raise argparse.ArgumentTypeError('must be "user" or "group:<id>"')
+    return value
 
 
 def client(config: Config, clock: Clock) -> Zotero:
@@ -51,7 +60,7 @@ def run_once(args: argparse.Namespace) -> int:
     config = load_config()
     clock = SystemClock()
     templates = Templates(config)
-    zotero = client(config, clock)
+    zotero = client(config, clock).for_library(args.library)
     try:
         if args.dry_run:
             source = read_source(zotero, args.item)
