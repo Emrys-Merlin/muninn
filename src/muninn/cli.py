@@ -5,10 +5,10 @@ import sys
 from collections.abc import Sequence
 
 import muninn
-from muninn.commands import check_config, monitoring, sync
+from muninn.commands import check_config, importing, monitoring, sync
 from muninn.config import ConfigError
 
-COMMANDS = (check_config, monitoring, sync)
+COMMANDS = (check_config, monitoring, sync, importing)
 
 
 def build_parser() -> argparse.ArgumentParser:

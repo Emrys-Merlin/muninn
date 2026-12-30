@@ -64,6 +64,14 @@ can contain API keys.
 In `conflict_copy_name`, `{stem}` is the file name without its extension, `{suffix}` the extension
 with its dot, and `{time}` the time of the conflict.
 
+## `[import]`
+
+| Key | Type | Description |
+|---|---|---|
+| `folder` | string | Folder in the vault for new notes; no hidden parts, no `..` |
+| `name` | string | File name of a note without `.md`, a [template](templates.md) |
+| `template` | string | Note [template](templates.md), relative to the config's folder; built-in if unset |
+
 ## `[state]`
 
 | Key | Type | Description |
@@ -90,6 +98,7 @@ See [Monitoring](monitoring.md) for what these control.
 | `MUNINN_CONFIG` | Path of the config file |
 | `MUNINN_GIT_SSH_KEY` | Secret: the private SSH key for the repository |
 | `OBSIDIAN_AUTH_TOKEN` | Secret: an Obsidian auth token, used instead of the login of `sync setup` |
+| `MUNINN_ZOTERO_API_KEY` | Secret: the Zotero API key; required by `import` |
 
 Every secret has a variant with the suffix `_FILE` that names a file holding the value, for mounted
 secrets (`MUNINN_GIT_SSH_KEY_FILE`). Setting both is an error. An empty variable counts as unset.

@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from muninn.cli import main
-from muninn.config import CONFIG_ENV, SECTIONS, ConfigError, load_config
+from muninn.config import CONFIG_ENV, SECTIONS, ConfigError, attribute, load_config
 
 EXAMPLE = Path(__file__).parent.parent / "config.example.toml"
 KEY = "MUNINN_GIT_SSH_KEY"
@@ -23,7 +23,7 @@ def test_example_shows_the_defaults(tmp_path) -> None:
     example = load_config({CONFIG_ENV: str(EXAMPLE)})
     empty = load_config(write(tmp_path, ""))
     for name in SECTIONS:
-        assert getattr(example, name) == getattr(empty, name)
+        assert getattr(example, attribute(name)) == getattr(empty, attribute(name))
 
 
 def test_example_names_every_key() -> None:
@@ -129,7 +129,7 @@ def test_check_config_prints_settings_without_secrets(tmp_path, monkeypatch, cap
     out = capsys.readouterr().out
     assert f"# {KEY}: set" in out
     assert "hunter2" not in out
-    assert "cannot start" not in out
+    assert "git job cannot start" not in out
     printed = tomllib.loads(out)
     assert printed["git"]["remote"] == "git@example.com:a/v.git"
     assert printed["git"]["interval"] == 60

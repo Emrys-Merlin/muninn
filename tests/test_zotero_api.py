@@ -1,0 +1,134 @@
+"""The HTTP client of the Zotero API, over a fake transport."""
+
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+
+from muninn.importer.api import HttpZotero, Response, ZoteroError, urllib_transport
+from muninn.runner import NeedsPerson, RetryableFailure
+
+
+class Transport:
+    """Answers with the queued responses and records the requests."""
+
+    def __init__(self, *responses: Response) -> None:
+        self.responses = list(responses)
+        self.requests: list[tuple[str, str, dict, bytes | None]] = []
+
+    def __call__(self, method, url, headers, body, limit) -> Response:
+        self.requests.append((method, url, dict(headers), body))
+        return self.responses.pop(0)
+
+
+def reply(body: object = None, status: int = 200, **headers: str) -> Response:
+    headers = {name.replace("_", "-"): value for name, value in headers.items()}
+    return Response(status, headers, json.dumps(body).encode())
+
+
+WHO = reply({"userID": 42, "access": {"user": {"library": True, "write": True}}})
+
+
+def client(clock, *responses: Response) -> tuple[HttpZotero, Transport]:
+    transport = Transport(*responses)
+    return HttpZotero("sekrit", clock, transport), transport
+
+
+def test_user_comes_from_the_key(clock) -> None:
+    zotero, transport = client(clock, WHO, reply({"key": "A"}), reply(status=404))
+    assert zotero.item("A") == {"key": "A"}
+    assert zotero.item("B") is None
+    urls = [url for _, url, _, _ in transport.requests]
+    assert urls == [
+        "https://api.zotero.org/keys/current",
+        "https://api.zotero.org/users/42/items/A",
+        "https://api.zotero.org/users/42/items/B",
+    ]
+    assert all(h["Zotero-API-Key"] == "sekrit" for _, _, h, _ in transport.requests)
+    assert all("sekrit" not in url for url in urls)
+
+
+def test_paging(clock) -> None:
+    first = reply([{"key": str(i)} for i in range(100)], total_results="130")
+    second = reply([{"key": str(i)} for i in range(100, 130)], total_results="130")
+    zotero, transport = client(clock, WHO, first, second)
+    assert len(zotero.children("A")) == 130
+    assert "start=0" in transport.requests[1][1]
+    assert "start=100" in transport.requests[2][1]
+    assert "limit=100" in transport.requests[2][1]
+
+
+def test_rate_limit_waits_and_repeats(clock) -> None:
+    zotero, transport = client(clock, WHO, reply(status=429, retry_after="7"), reply({"key": "A"}))
+    assert zotero.item("A") == {"key": "A"}
+    assert clock.waits == [7]
+    assert len(transport.requests) == 3
+
+
+def test_backoff_delays_the_next_request(clock) -> None:
+    zotero, _ = client(clock, WHO, reply({}, backoff="30"), reply({}))
+    zotero.item("A")
+    clock.advance(10)
+    zotero.item("A")
+    assert clock.waits == [20]
+
+
+def test_long_wait_gives_up_the_round_and_is_still_obeyed(clock) -> None:
+    zotero, transport = client(clock, WHO, reply(status=503, retry_after="4000"), reply({}))
+    with pytest.raises(RetryableFailure):
+        zotero.item("A")
+    with pytest.raises(RetryableFailure):
+        zotero.item("A")
+    assert len(transport.requests) == 2
+    assert clock.waits == []
+
+
+@pytest.mark.parametrize(
+    ("status", "error"),
+    [(403, NeedsPerson), (500, RetryableFailure), (429, RetryableFailure), (400, ZoteroError)],
+)
+def test_errors(clock, status, error) -> None:
+    zotero, _ = client(clock, WHO, reply(status=status))
+    with pytest.raises(error):
+        zotero.item("A")
+
+
+@pytest.mark.parametrize("status", [403, 404])
+def test_rejected_key(clock, status) -> None:
+    zotero, _ = client(clock, reply(status=status))
+    with pytest.raises(NeedsPerson):
+        zotero.item("A")
+
+
+def test_missing_key(clock) -> None:
+    zotero = HttpZotero(None, clock, Transport())
+    with pytest.raises(NeedsPerson, match="MUNINN_ZOTERO_API_KEY"):
+        zotero.item("A")
+
+
+def test_transport_follows_no_redirect() -> None:
+    """The one test with a socket (on localhost): urllib must not carry the key elsewhere."""
+    seen = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            seen.append(self.path)
+            self.send_response(302)
+            self.send_header("Location", "/elsewhere?signature=x")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{server.server_address[1]}/file"
+        response = urllib_transport("GET", url, {"Zotero-API-Key": "k"}, None, 100)
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert (response.status, response.headers["location"]) == (302, "/elsewhere?signature=x")
+    assert seen == ["/file"]

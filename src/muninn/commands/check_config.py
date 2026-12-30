@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from muninn.config import SECTIONS, Config, attribute, load_config
+from muninn.importer.render import check_templates
 
 
 def register(subparsers: argparse._SubParsersAction) -> None:
@@ -17,7 +18,9 @@ def register(subparsers: argparse._SubParsersAction) -> None:
 
 
 def run(_args: argparse.Namespace) -> int:
-    print(render(load_config()), end="")
+    config = load_config()
+    check_templates(config)
+    print(render(config), end="")
     return 0
 
 

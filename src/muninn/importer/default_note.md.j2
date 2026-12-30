@@ -1,0 +1,42 @@
+---
+zotero-key: {{ zotero_key | yaml }}
+citekey: {{ citekey | yaml }}
+title: {{ title | yaml }}
+authors: {{ authors | yaml }}
+year: {{ year | yaml }}
+DOI: {{ doi | yaml }}
+tags: {{ tags | map('obsidian_tag') | select | list | yaml }}
+imported: {{ imported }}
+---
+
+# {{ title }}
+
+[Open in Zotero]({{ zotero_link }})
+{% if abstract %}
+
+## Abstract
+
+{{ abstract }}
+{% endif %}
+{% if annotations %}
+
+## Annotations
+{% for attachment in attachments if attachment.annotations %}
+{% if attachments | length > 1 %}
+
+### {{ attachment.title }}
+{% endif %}
+{% for a in attachment.annotations %}
+
+{% if a.text %}
+{{ a.text | quote }}
+
+{% endif %}
+{% if a.comment %}
+{{ a.comment }}
+
+{% endif %}
+*{{ a.kind }}, p. {{ a.page }}, {{ a.color_name }}* · [Open]({{ a.link }})
+{% endfor %}
+{% endfor %}
+{% endif %}

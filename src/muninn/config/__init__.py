@@ -18,6 +18,7 @@ from muninn.config.state import StateSettings
 from muninn.config.status import StatusSettings
 from muninn.config.sync import SyncSettings
 from muninn.config.vault import VaultSettings
+from muninn.config.zotero import ImportSettings
 from muninn.redact import Redactor
 
 __all__ = [
@@ -27,6 +28,7 @@ __all__ = [
     "Config",
     "ConfigError",
     "GitSettings",
+    "ImportSettings",
     "Secret",
     "Section",
     "StateSettings",
@@ -44,6 +46,7 @@ SECTIONS: dict[str, type[Section]] = {
     "vault": VaultSettings,
     "sync": SyncSettings,
     "git": GitSettings,
+    "import": ImportSettings,
     "state": StateSettings,
     "status": StatusSettings,
 }
@@ -60,6 +63,7 @@ class Config:
     vault: VaultSettings
     sync: SyncSettings
     git: GitSettings
+    import_: ImportSettings
     state: StateSettings
     status: StatusSettings
     secrets: Mapping[str, Secret] = field(default_factory=dict)
