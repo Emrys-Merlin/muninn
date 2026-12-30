@@ -15,15 +15,18 @@ If the repository already has content, follow the steps up to the key and the co
     ```
 
 3. Add `muninn_key.pub` to the repository as a deploy key **with write access**.
-4. Save the host key of the Git host next to the config, and compare its fingerprint with the one the
-   host publishes. muninn never accepts an unknown host key by itself.
+4. Save the host key of the Git host in a file `known_hosts` next to the config file, and compare its
+   fingerprint with the one the host publishes. muninn never accepts an unknown host key by itself.
 
     ```sh
     ssh-keyscan git.example.com > known_hosts
     ssh-keygen -lf known_hosts
     ```
 
-5. Set `remote`, `branch` and `known_hosts` in [`[git]`](../reference/configuration.md#git).
+    muninn finds the file there by itself. If you keep it elsewhere, set
+    [`known_hosts`](../reference/configuration.md#ssh-host-keys) to its path.
+
+5. Set `remote` and `branch` in [`[git]`](../reference/configuration.md#git).
 6. Pass the private key as a mounted secret, with `MUNINN_GIT_SSH_KEY_FILE` naming the file. Its
    permissions do not matter: muninn uses a private copy in its state folder.
 7. Look at what would happen:

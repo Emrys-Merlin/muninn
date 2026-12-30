@@ -327,6 +327,22 @@ def test_ssh_key_and_known_hosts(world: World, monkeypatch, tmp_path) -> None:
     assert key.stat().st_mode & 0o777 == 0o600
 
 
+def test_known_hosts_next_to_the_config_reaches_ssh(cli: World, monkeypatch, tmp_path) -> None:
+    script = tmp_path / "bin" / "ssh"
+    script.parent.mkdir()
+    script.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$0.args"\nexit 255\n')
+    script.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{script.parent}:{os.environ['PATH']}")
+    path = cli.config.path
+    path.write_text(path.read_text().replace(str(cli.remote), "git@git.example.com:x/y.git"))
+    known_hosts = path.with_name("known_hosts")
+    known_hosts.touch()
+    assert main(["git", "adopt"]) == 1
+    args = script.with_name("ssh.args").read_text().splitlines()
+    assert f'UserKnownHostsFile="{known_hosts}"' in args
+    assert "StrictHostKeyChecking=yes" in args
+
+
 def test_hung_command_times_out(world: World, monkeypatch, tmp_path) -> None:
     script = tmp_path / "bin" / "ssh"
     script.parent.mkdir()

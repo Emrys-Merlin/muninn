@@ -39,7 +39,7 @@ Each job writes to `/state/<job>` in its volume.
 |---|---|
 | `config.toml` | The [configuration](configuration.md) of all jobs |
 | `sync.env`, `import.env`, `git.env` | Environment of one job, copied from `deploy/quadlet/<job>.env.example`. Each must exist |
-| `known_hosts` | SSH host key of the Git remote, named by [`git.known_hosts`](configuration.md#git) |
+| `known_hosts` | SSH host key of the Git remote, [found by its name](configuration.md#ssh-host-keys) |
 
 A [note template](templates.md) goes into the same folder.
 

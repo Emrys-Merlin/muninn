@@ -37,13 +37,15 @@ cp config.example.toml ~/.config/muninn/config.toml
 
 ## 2. Edit the config
 
-In `~/.config/muninn/config.toml`, set these two keys in the `[git]` section, with the address of the
-test repository:
+In `~/.config/muninn/config.toml`, set this key in the `[git]` section, to the address of the test
+repository:
 
 ```toml
 remote = "git@git.example.com:someone/muninn-test.git"
-known_hosts = "/config/known_hosts"
 ```
+
+The containers see the folder `~/.config/muninn` as `/config`, and nothing else of your home folder. A
+path in the config is always a path inside the container.
 
 ## 3. Make the key and the secrets
 
@@ -59,7 +61,8 @@ podman secret create muninn-git-ssh-key muninn_key
 rm muninn_key
 ```
 
-The fingerprint printed must be the one your Git host publishes.
+The fingerprint printed must be the one your Git host publishes. muninn finds `known_hosts` by itself,
+because it lies next to `config.toml`.
 
 [Create a Zotero API key](../how-to/import-from-zotero.md#create-the-api-key), then store it without
 leaving it in the shell history:
