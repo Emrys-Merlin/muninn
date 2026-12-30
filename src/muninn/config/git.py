@@ -1,5 +1,6 @@
 """`[git]`: the settings of `muninn git`."""
 
+import re
 import string
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -11,6 +12,7 @@ from muninn.config.base import ConfigError, Secret, Section
 
 SSH_KEY = "MUNINN_GIT_SSH_KEY"
 
+CONFLICT_MODES = ("copy", "branch")
 _CONFLICT_FIELDS = {"stem", "time", "suffix"}
 
 
@@ -30,6 +32,8 @@ class GitSettings(Section):
     max_file_size_mib: int = 100
     ignore: tuple[str, ...] = ()
     conflict_copy_name: str = "{stem} (conflict {time}){suffix}"
+    conflict_mode: str = "copy"
+    conflict_branch_prefix: str = "muninn/conflict/"
     settings_files: tuple[str, ...] = (
         "app.json",
         "appearance.json",
@@ -56,11 +60,19 @@ class GitSettings(Section):
                 raise ConfigError(f"git.{key}: must be at least {minimum}")
         if any(not pattern.strip() for pattern in self.ignore):
             raise ConfigError("git.ignore: patterns must not be empty")
-        _check_conflict_name(self.conflict_copy_name)
+        self._validate_conflicts()
         for name in self.settings_files:
             path = PurePosixPath(name)
             if not path.parts or path.is_absolute() or ".." in path.parts:
                 raise ConfigError("git.settings_files: must be paths inside the settings folder")
+
+    def _validate_conflicts(self) -> None:
+        _check_conflict_name(self.conflict_copy_name)
+        if self.conflict_mode not in CONFLICT_MODES:
+            raise ConfigError("git.conflict_mode: must be copy or branch")
+        _check_prefix(self.conflict_branch_prefix)
+        if self.branch.startswith(self.conflict_branch_prefix):
+            raise ConfigError("git.conflict_branch_prefix: git.branch must not start with it")
 
     def missing(self, secrets: Mapping[str, Secret]) -> list[str]:
         missing = [] if self.remote else ["git.remote is not set"]
@@ -83,6 +95,15 @@ def _check_remote(remote: str) -> None:
     # Credentials in the URL would end up in logs and in the repository config.
     if password is not None or (url.scheme in ("http", "https") and url.username is not None):
         raise ConfigError("git.remote: must not contain credentials")
+
+
+def _check_prefix(prefix: str) -> None:
+    """The rules of `git check-ref-format` for a name that starts with `prefix`."""
+    *folders, last = prefix.split("/")
+    bad_folder = any(re.search(r"^$|^\.|\.$|\.lock$", folder) for folder in folders)
+    bad = r"^$|^-|[\x00-\x20\x7f~^:?*\[\\]|\.\.|@\{"
+    if bad_folder or last.startswith(".") or re.search(bad, prefix):
+        raise ConfigError("git.conflict_branch_prefix: not the beginning of a branch name")
 
 
 def _check_conflict_name(template: str) -> None:

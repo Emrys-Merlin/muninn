@@ -46,6 +46,11 @@ max_file_size_mib = 100
 ignore = []
 # Name of the copy that keeps the other side of a conflict.
 conflict_copy_name = "{stem} (conflict {time}){suffix}"
+# What becomes of the other side of a conflict: "copy" keeps it next to the file in the vault,
+# "branch" pushes it to a branch of its own on the remote, for you to merge.
+conflict_mode = "copy"
+# Beginning of the names of these branches.
+conflict_branch_prefix = "muninn/conflict/"
 # Files of the settings folder that are synced.
 settings_files = [
     "app.json",

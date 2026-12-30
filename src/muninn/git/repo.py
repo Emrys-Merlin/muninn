@@ -11,7 +11,7 @@ import shlex
 import signal
 import subprocess
 import tempfile
-from collections.abc import Callable, Generator, Iterable
+from collections.abc import Callable, Generator, Iterable, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -95,6 +95,8 @@ class Repo:
         self._settings = config.git
         self._ssh_key = config.secrets.get(SSH_KEY)
         self._key_file = folder / "ssh_key"
+        self.heads: dict[str, str] = {}
+        """The branches of the remote when last seen, by full name."""
         self._clock = clock
         self._redactor = redactor
         # One hung command must not use up the time of the whole round.
@@ -325,12 +327,22 @@ class Repo:
             conflicts.setdefault(os.fsdecode(path), {})[int(stage)] = Entry(mode, oid)
         return tree.decode(), conflicts
 
+    def renames(self, old: str, new: str) -> dict[str, str]:
+        """The files renamed between two commits: the old name by the new one."""
+        options = ("-r", "-z", "-M", "--name-status", "--diff-filter=R")
+        fields = self._git("diff-tree", *options, old, new).out.split(b"\0")
+        return {
+            os.fsdecode(name): os.fsdecode(before)
+            for before, name in zip(fields[1::3], fields[2::3], strict=False)
+        }
+
     # The remote
 
     def fetch(self) -> str | None:
         """Get the remote branch. Returns its commit, or None if it does not exist."""
         ref = f"refs/heads/{self._settings.branch}"
-        commit = self.remote_heads().get(ref)
+        self.heads = self.remote_heads()
+        commit = self.heads.get(ref)
         if commit and commit != self.ref(REMOTE):
             options = ("--quiet", "--no-tags", "--no-write-fetch-head")
             self._remote("fetch", *options, refs=[f"+{ref}:{REMOTE}"])
@@ -342,20 +354,32 @@ class Repo:
         lines = self._remote("ls-remote", "--heads").out.decode(errors="replace").splitlines()
         return {ref: commit for commit, ref in (line.split("\t", 1) for line in lines)}
 
-    def push(self, commit: str) -> bool:
-        """Push without force. False if the remote has moved in the meantime."""
-        refs = [f"{commit}:refs/heads/{self._settings.branch}"]
-        result = self._remote("push", "--porcelain", "--no-verify", refs=refs, ok=None)
+    def push(self, commit: str, branches: Mapping[str, str] | None = None) -> bool:
+        """Push without force. False if the remote has moved in the meantime.
+
+        `branches` are more commits to push, by branch. Either all arrive or none.
+        """
+        heads = {self._settings.branch: commit, **(branches or {})}
+        refs = [f"{commit}:refs/heads/{branch}" for branch, commit in heads.items()]
+        atomic = ["--atomic"] if branches else []
+        result = self._remote("push", *atomic, "--porcelain", "--no-verify", refs=refs, ok=None)
         if result.code == 0:
             self.update_ref(REMOTE, commit)
+            self.saw(heads)
             return True
         report = [
             line for line in result.out.decode(errors="replace").splitlines() if line[:1] == "!"
         ]
+        # What only failed along with another branch says nothing.
+        report = [line for line in report if "(atomic " not in line] or report
         moved = ("[rejected]", "cannot lock ref", "failed to update ref", "incorrect old value")
         if any(sign in line for line in report for sign in moved):
             return False
         raise GitError(self._redactor("; ".join(["git push failed", *report, result.error])))
+
+    def saw(self, branches: Mapping[str, str]) -> None:
+        """Take note of `branches` of the remote."""
+        self.heads |= {f"refs/heads/{branch}": commit for branch, commit in branches.items()}
 
     def tidy(self) -> None:
         """Let Git pack its data if there is much of it."""

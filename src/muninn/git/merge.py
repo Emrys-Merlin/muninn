@@ -69,17 +69,27 @@ class Merger:
         ours: Tree,
         theirs: Tree,
         vault: Iterable[str],
+        *,
+        branches: bool = False,
     ) -> None:
-        """`vault` lists all files in the vault, also those that are not in `ours`."""
+        """`vault` lists all files in the vault, also those that are not in `ours`.
+
+        With `branches`, conflicts between two versions of a file are set aside for a branch.
+        """
         self._scope = scope
         self._names = names
         self._now = now
         self._ours = ours
-        self._theirs = theirs
+        self.theirs = theirs
+        self._branches = branches
         known = {*ours, *theirs, *vault}
         self._taken = {fold(name) for path in known for name in [path, *parents(path)]}
         self.copies: list[str] = []
         """The conflict copies made."""
+        self.aside: dict[str, Entry] = {}
+        """The remote's version of files in conflict that got no copy, by path in the merge."""
+        self.common: str | None = None
+        """The common ancestor of the two commits."""
 
     def merge(self, repo: Repo, ours: str, theirs: str) -> Tree:
         """Merge the commits `ours` and `theirs`, whose trees this object has."""
@@ -89,6 +99,7 @@ class Merger:
                 "the history of the remote branch has nothing in common with that of the vault; "
                 "check git.remote and git.branch"
             )
+        self.common = common
         base = repo.tree(common)
         tree_id, conflicts = repo.merge_tree(ours, theirs, renames=True)
         merged = repo.tree(tree_id)
@@ -107,8 +118,14 @@ class Merger:
             tree = self._by_path(base, clean)
         return self.fit(tree)
 
+    def copy_aside(self, tree: Tree, paths: Iterable[str]) -> None:
+        """Make conflict copies of `paths` after all, which were set aside."""
+        for path in sorted(paths):
+            self._add_copy(tree, path, self.aside.pop(path))
+
     def union(self) -> Tree:
         """Combine trees with no common history: whatever differs is a conflict."""
+        self._branches = False  # A branch needs a common ancestor.
         return self.fit(self._by_path({}, {}))
 
     def fit(self, tree: Tree) -> Tree:
@@ -131,8 +148,8 @@ class Merger:
     def _understood(self, base: Tree, merged: Tree, conflicts: Conflicts) -> bool:
         """Whether Git's result with renames can be used."""
         outside = merged.keys() - self._scope.select(merged)
-        expected = self._theirs.keys() - self._scope.select(self._theirs)
-        if outside != expected or any(merged[path] != self._theirs[path] for path in outside):
+        expected = self.theirs.keys() - self._scope.select(self.theirs)
+        if outside != expected or any(merged[path] != self.theirs[path] for path in outside):
             # The vault's edit of a note followed a rename out of the scope.
             return False
         if conflicts.keys() - self._scope.select(conflicts):
@@ -141,9 +158,9 @@ class Merger:
             return False
         # Versions that neither side has: merges within the merge, or names made up by Git.
         ours = {entry.oid for entry in self._ours.values()}
-        theirs = {entry.oid for entry in self._theirs.values()}
+        theirs = {entry.oid for entry in self.theirs.values()}
         return all(
-            (path in self._ours or path in self._theirs)
+            (path in self._ours or path in self.theirs)
             and (2 in versions or 3 in versions)
             and (2 not in versions or versions[2].oid in ours)
             and (3 not in versions or versions[3].oid in theirs)
@@ -156,27 +173,27 @@ class Merger:
         It does so when the edited file's side has the renamed file too, which happens after a kill
         between writing the new name and deleting the old one.
         """
-        if not (self._ours.keys() & self._theirs.keys()) - base.keys():
+        if not (self._ours.keys() & self.theirs.keys()) - base.keys():
             return False
         kept = {entry.oid for entry in merged.values()}
         return any(
             path not in merged and entry != base.get(path) and entry.oid not in kept
-            for side in (self._ours, self._theirs)
+            for side in (self._ours, self.theirs)
             for path, entry in side.items()
         )
 
     def _by_path(self, base: Tree, clean: Tree) -> Tree:
         """Merge path by path. `clean` has the files that Git merged without a conflict."""
-        paths = self._ours.keys() | self._theirs.keys()
+        paths = self._ours.keys() | self.theirs.keys()
         in_scope = self._scope.select(paths)
         # What is out of scope belongs to the repository.
-        tree = {path: entry for path, entry in self._theirs.items() if path not in in_scope}
+        tree = {path: entry for path, entry in self.theirs.items() if path not in in_scope}
         for path in sorted(in_scope):
             self._three_way(tree, path, base, clean)
         return tree
 
     def _three_way(self, tree: Tree, path: str, base: Tree, clean: Tree) -> None:
-        old, ours, theirs = base.get(path), self._ours.get(path), self._theirs.get(path)
+        old, ours, theirs = base.get(path), self._ours.get(path), self.theirs.get(path)
         if ours == theirs or theirs == old:
             result = ours
         elif ours == old:
@@ -196,7 +213,10 @@ class Merger:
         # Nobody would read a copy of a settings file; the other version is in the Git history.
         copied = theirs is not None and theirs.regular and path not in self._scope.settings
         if ours and theirs and copied and ours.oid != theirs.oid:
-            self._add_copy(tree, path, theirs)
+            if self._branches:
+                self.aside[path] = theirs
+            else:
+                self._add_copy(tree, path, theirs)
 
     def _add_copy(self, tree: Tree, path: str, entry: Entry) -> None:
         copy = self._names.copy_of(path, self._now, self._taken)
