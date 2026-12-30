@@ -99,17 +99,17 @@ client that exits is restarted after `sync.interval` seconds, doubling each time
 muninn git once [--dry-run] [--allow-deletions N]
 ```
 
-Commits the vault's current files and pushes them to the configured remote. Before that it waits
+Runs one round of the [two-way sync](../explanation/git-sync.md): commits the vault's current files,
+merges the remote branch, pushes, and brings the remote's changes into the vault. Before that it waits
 until no file has changed for [`quiet_time`](configuration.md#git), for an hour at most, and for a
-minute at most if another muninn process is working. Remote changes are not merged yet: if the remote
-has commits that the vault does not contain, the command stops.
+minute at most if another muninn process is working.
 
 | Option | Description |
 |---|---|
-| `--dry-run` | List what would be committed; changes nothing and does not wait |
-| `--allow-deletions N` | Raise the `deletion_limit` to N for this one round |
+| `--dry-run` | List what would be committed (`commit:`) and what would change in the vault (`vault:`); changes nothing and does not wait |
+| `--allow-deletions N` | Raise the `deletion_limit` to N for this one round, for deletions on either side |
 
-Prints open problems, such as files that are too large. Exits with code 0 if the round worked, even
+Prints open problems, such as conflict copies or files that are too large. Exits with code 0 if the round worked, even
 with open problems, and 1 if it failed or a guard stopped it.
 
 ## Exit codes

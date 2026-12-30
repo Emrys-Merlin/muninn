@@ -12,8 +12,8 @@ def nfc(path: str) -> str:
 
 
 def fold(path: str) -> str:
-    """Equal for names that some file systems take for the same file."""
-    return nfc(nfc(path).casefold())
+    """Equal for names that macOS or Windows take for the same file."""
+    return nfc(nfc(path).lower())
 
 
 def parents(path: str) -> list[str]:

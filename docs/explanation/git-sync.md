@@ -27,6 +27,9 @@ crash at any point: an older base only means that Git sees some changes on both 
 changes merge cleanly. A base that is too new would instead look as if the vault had undone the
 remote's changes.
 
+The same happens when a file cannot be written, for instance because the disk is full. `/status` then
+names it, and every round tries again.
+
 muninn never force-pushes and never rewrites history.
 
 ## Conflicts
@@ -36,6 +39,11 @@ Edits to different parts of a note merge by themselves. When they overlap:
 - The vault's version keeps the name. The remote's version is saved next to it as a **conflict copy**.
   Both reach all devices, and [`/status`](architecture.md#monitoring) reports it until the copy is gone.
 - If one side changed a file and the other deleted it, the changed file stays.
+- If one side renamed a file and the other edited it, the edit ends up in the renamed file. When both
+  sides renamed it, both new files stay.
+- A new file from the remote whose name differs from an existing one only in case or Unicode encoding
+  becomes a conflict copy too, because many devices take the two names for the same file. The same
+  goes for a file on one side with the name of a folder on the other.
 - **Settings files are not merged line by line**, because half of one JSON file and half of another is
   a broken file. The vault's version wins; the other one remains in the Git history.
 
@@ -47,7 +55,8 @@ keys. So are window layouts, which differ per device, and all other hidden files
 
 What Git cannot or should not store is left out and reported in `/status`: files above a size limit,
 as Git hosts refuse them, and symbolic links, which could lead out of the vault. An ignore pattern in
-the config settles such a report. A version that the repository already has stays there.
+the config settles such a report. A version that the repository already has stays there. Links that
+come from the remote stay in the repository and are never written to the vault.
 
 A file is committed byte for byte. `.gitattributes` and the user's Git settings have no effect, so
 there is no line ending conversion and no Git LFS.
@@ -64,7 +73,8 @@ muninn carries them along unchanged in every commit.
 A sync tool's worst failure is spreading an accident. A round stops, changes nothing and reports itself
 in `/status` when:
 
-- the vault is missing or empty, for instance because a volume is not mounted, or
+- the vault is missing or empty, for instance because a volume is not mounted,
+- the remote deleted every file, or
 - one side deleted more files than a configured limit. Files that only moved do not count. For a
   large clean-up on purpose the operator lifts the limit for a single round.
 
