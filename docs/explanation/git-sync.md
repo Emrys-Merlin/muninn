@@ -59,7 +59,8 @@ the config settles such a report. A version that the repository already has stay
 come from the remote stay in the repository and are never written to the vault.
 
 A file is committed byte for byte. `.gitattributes` and the user's Git settings have no effect, so
-there is no line ending conversion and no Git LFS.
+there is no line ending conversion. Git LFS is not supported: it keeps only small pointers in Git, and
+muninn would take those for the files themselves. So it stops when it finds LFS in the repository.
 
 muninn writes temporary files next to the final ones, with names that start with `.muninn-tmp-`.
 Neither side picks them up: hidden files are out of scope here, and Obsidian Sync skips hidden files
@@ -73,6 +74,7 @@ muninn carries them along unchanged in every commit.
 A sync tool's worst failure is spreading an accident. A round stops, changes nothing and reports itself
 in `/status` when:
 
+- the repository keeps files in Git LFS,
 - the vault is missing or empty, for instance because a volume is not mounted,
 - the remote deleted every file, or
 - one side deleted more files than a configured limit. Files that only moved do not count. For a

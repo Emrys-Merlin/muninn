@@ -21,6 +21,7 @@ from muninn.atomic import atomic_write
 from muninn.clock import Clock
 from muninn.config import Config
 from muninn.config.git import SSH_KEY
+from muninn.git.lfs import POINTER_LIMIT, Pointer, parse_pointer
 from muninn.redact import Redactor
 from muninn.runner import RetryableFailure
 
@@ -233,6 +234,36 @@ class Repo:
                 return data
 
             yield read
+
+    def pointers(self, oids: Iterable[str]) -> dict[str, Pointer]:
+        """Those of the files `oids` that are pointers of Git LFS."""
+        lines = "".join(f"{oid}\n" for oid in sorted(set(oids)))
+        out = self._git("cat-file", "--batch-check", input=lines.encode()).out.decode()
+        small = [
+            oid
+            for oid, kind, *size in (line.split() for line in out.splitlines())
+            if kind == "blob" and int(size[0]) < POINTER_LIMIT
+        ]
+        with self.blobs() as read:
+            found = {oid: parse_pointer(read(oid)) for oid in small}
+        return {oid: pointer for oid, pointer in found.items() if pointer}
+
+    def lfs_paths(self, commit: str, paths: Iterable[str]) -> set[str]:
+        """Those of `paths` that the `.gitattributes` files of `commit` give to Git LFS."""
+        out = self._git(
+            "check-attr",
+            f"--source={commit}",
+            "--stdin",
+            "-z",
+            "filter",
+            input=b"".join(os.fsencode(path) + b"\0" for path in paths),
+        ).out
+        fields = out.split(b"\0")
+        return {
+            os.fsdecode(path)
+            for path, value in zip(fields[::3], fields[2::3], strict=False)
+            if value == b"lfs"
+        }
 
     # Merging
 

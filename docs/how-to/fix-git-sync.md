@@ -14,6 +14,7 @@ itself once the cause is gone.
 | `the vault folder … is missing`, `the vault … is empty` | Check the volume mount. If the vault really is new, wait until Obsidian Sync has filled it |
 | `the vault deleted N files` | See [Too many deletions](#too-many-deletions) |
 | `the remote deleted N files` | See [Too many deletions](#too-many-deletions) |
+| `the repository keeps N files in Git LFS` | muninn does not support LFS. Add the files to `ignore` in the config, which leaves them out of the sync, or stop using LFS in the repository |
 | `the remote deleted all files` | Revert that commit on the remote. muninn never empties the vault |
 | `the history of the remote branch has nothing in common …` | Check `remote` and `branch` in the config. If someone replaced the history on purpose, move the job's state folder away and [connect the two again](connect-existing-repository.md) |
 | `… is a file in the vault, but a folder with hidden or ignored files in the repository` | Rename the file in the vault or the folder in the repository |
