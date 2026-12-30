@@ -3,6 +3,7 @@
 Steps for one task you already know you want to do. Background is in
 [Explanation](../explanation/index.md), exact options in [Reference](../reference/index.md).
 
+- **Set up** — [push the vault to a Git remote](sync-with-git.md).
 - **Operate** — [set up Obsidian Sync](set-up-obsidian-sync.md),
   [watch `/status` with an HTTP monitor](watch-status.md).
 - **Import** — [import papers from Zotero](import-from-zotero.md),

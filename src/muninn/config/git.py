@@ -3,7 +3,7 @@
 import string
 from collections.abc import Mapping
 from dataclasses import dataclass
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import ClassVar
 from urllib.parse import urlsplit
 
@@ -20,6 +20,7 @@ class GitSettings(Section):
 
     remote: str | None = None
     branch: str = "main"
+    known_hosts: Path | None = None
     author_name: str = "muninn"
     author_email: str = "muninn@localhost"
     interval: int = 60
@@ -39,6 +40,8 @@ class GitSettings(Section):
     def validate(self) -> None:
         if self.remote is not None:
             _check_remote(self.remote)
+        if self.known_hosts is not None and not self.known_hosts.is_absolute():
+            raise ConfigError("git.known_hosts: must be an absolute path")
         for key in ("branch", "author_name", "author_email"):
             if not getattr(self, key).strip():
                 raise ConfigError(f"git.{key}: must not be empty")

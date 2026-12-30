@@ -77,6 +77,7 @@ nav:
   - How-to guides:
       - how-to/index.md
       - Set up Obsidian Sync: how-to/set-up-obsidian-sync.md
+      - Push the vault to a Git remote: how-to/sync-with-git.md
       - Watch the status: how-to/watch-status.md
       - Import papers from Zotero: how-to/import-from-zotero.md
       - Port a Zotero Integration template: how-to/port-zotero-integration-template.md

@@ -1,0 +1,383 @@
+"""Running `git` on muninn's own bare repository, which lives in the state folder.
+
+Neither the user's nor the system's Git config, attributes, hooks or prompts can change what happens
+here, and nothing is ever checked out: trees are read into, and written from, plain dictionaries.
+"""
+
+import hashlib
+import os
+import re
+import shlex
+import signal
+import subprocess
+import tempfile
+from collections.abc import Generator, Iterable
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import NamedTuple
+
+from muninn.atomic import atomic_write
+from muninn.clock import Clock
+from muninn.config import Config
+from muninn.config.git import SSH_KEY
+from muninn.redact import Redactor
+from muninn.runner import RetryableFailure
+
+BASE = "refs/muninn/base"
+"""The last commit the vault is known to contain."""
+REMOTE = "refs/muninn/remote"
+"""The remote branch as last seen."""
+
+REGULAR = "100644"
+
+_CONFIG = {
+    "core.attributesFile": "/dev/null",
+    "core.hooksPath": "/dev/null",
+    # A power cut must not leave a reference to an object that never reached the disk.
+    "core.fsync": "all",
+    "gc.autoDetach": "false",
+    "maintenance.auto": "false",
+    # Give up on a connection that has gone silent.
+    "http.lowSpeedLimit": "1",
+    "http.lowSpeedTime": "60",
+}
+_POLL = 0.2
+
+
+class GitError(RetryableFailure):
+    """A git command failed."""
+
+
+class Stopped(Exception):
+    """muninn is asked to stop, so the round is abandoned."""
+
+
+class Entry(NamedTuple):
+    """A file in a tree."""
+
+    mode: str
+    oid: str
+
+    @property
+    def regular(self) -> bool:
+        """False for symbolic links and submodules, which muninn never touches."""
+        return self.mode in (REGULAR, "100755")
+
+
+Tree = dict[str, Entry]
+"""All files of a commit by path. Paths that are not UTF-8 contain surrogate escapes."""
+
+
+@dataclass(frozen=True)
+class _Result:
+    code: int
+    out: bytes
+    error: str
+
+
+def blob_id(data: bytes) -> str:
+    """The object ID Git gives to a file with this content."""
+    return hashlib.sha1(b"blob %d\0" % len(data) + data, usedforsecurity=False).hexdigest()
+
+
+class Repo:
+    def __init__(self, folder: Path, config: Config, clock: Clock, redactor: Redactor) -> None:
+        self.folder = folder
+        self.path = folder / "repo.git"
+        self._settings = config.git
+        self._ssh_key = config.secrets.get(SSH_KEY)
+        self._key_file = folder / "ssh_key"
+        self._clock = clock
+        self._redactor = redactor
+        # One hung command must not use up the time of the whole round.
+        self._timeout = config.status.round_limit / 2
+
+    def prepare(self) -> None:
+        """Create the repository, or clean up what a killed round left. Needs the job lock."""
+        self.folder.mkdir(parents=True, exist_ok=True)
+        for lock in [*self.path.glob("*.lock"), *(self.path / "refs").rglob("*.lock")]:
+            lock.unlink(missing_ok=True)
+        self._run("init", "--bare", "--quiet", "--template=", "--initial-branch=main", self.path)
+        if self._ssh_key:
+            # ssh refuses keys that others can read, which mounted secrets often are.
+            atomic_write(self._key_file, self._ssh_key.value.encode() + b"\n", mode=0o600)
+            self._key_file.chmod(0o600)
+
+    @contextmanager
+    def scratch(self) -> Generator[Path]:
+        """A temporary folder with a repository that sees this one's data but never changes it."""
+        with tempfile.TemporaryDirectory(prefix="muninn-") as name:
+            copy = Repo.__new__(Repo)
+            copy.__dict__.update(self.__dict__)
+            copy.folder, copy.path = Path(name), Path(name) / "repo.git"
+            copy._key_file = copy.folder / "ssh_key"
+            copy.prepare()
+            if self.path.exists():
+                alternates = copy.path / "objects" / "info" / "alternates"
+                alternates.parent.mkdir(exist_ok=True)
+                alternates.write_text(f"{self.path.resolve()}/objects\n", encoding="utf-8")
+                for ref in (BASE, REMOTE):
+                    if commit := self.ref(ref):
+                        copy.update_ref(ref, commit)
+            yield copy.folder
+
+    # References and commits
+
+    def ref(self, name: str) -> str | None:
+        """The commit that `name` stands for, or None."""
+        result = self._git(
+            "rev-parse", "--verify", "--quiet", "--end-of-options", f"{name}^{{commit}}", ok=None
+        )
+        return result.out.decode().strip() if result.code == 0 else None
+
+    def update_ref(self, ref: str, commit: str) -> None:
+        self._git("update-ref", ref, commit)
+
+    def commit(self, tree: str, parents: Iterable[str], message: str) -> str:
+        date = self._clock.now().isoformat(timespec="seconds")
+        name, email = self._settings.author_name, self._settings.author_email
+        env = {"GIT_AUTHOR_NAME": name, "GIT_AUTHOR_EMAIL": email, "GIT_AUTHOR_DATE": date}
+        env |= {key.replace("AUTHOR", "COMMITTER"): value for key, value in env.items()}
+        args = [arg for parent in parents for arg in ("-p", parent)]
+        result = self._git("commit-tree", tree, *args, input=message.encode(), env=env)
+        return result.out.decode().strip()
+
+    def is_ancestor(self, commit: str, of: str) -> bool:
+        return self._git("merge-base", "--is-ancestor", commit, of, ok=(0, 1)).code == 0
+
+    # Trees and files
+
+    def tree(self, commit: str) -> Tree:
+        tree = {}
+        for line in self._git("ls-tree", "-r", "-z", "--full-tree", commit).out.split(b"\0"):
+            if line:
+                meta, path = line.split(b"\t", 1)
+                mode, _, oid = meta.decode().split()
+                tree[os.fsdecode(path)] = Entry(mode, oid)
+        return tree
+
+    def tree_id(self, commit: str) -> str:
+        return self._git("rev-parse", "--verify", f"{commit}^{{tree}}").out.decode().strip()
+
+    def write_tree(self, tree: Tree) -> str:
+        """Store `tree`; fails if one of its files is not in the repository."""
+        index = self.path / "muninn-index"
+        index.unlink(missing_ok=True)
+        env = {"GIT_INDEX_FILE": str(index)}
+        lines = b"".join(
+            f"{entry.mode} {entry.oid}\t".encode() + os.fsencode(path) + b"\0"
+            for path, entry in tree.items()
+        )
+        self._git("update-index", "-z", "--index-info", input=lines, env=env)
+        return self._git("write-tree", env=env).out.decode().strip()
+
+    def store(self, files: Iterable[bytes]) -> None:
+        """Store the content of files exactly as it is. Reads `files` one by one."""
+        with tempfile.TemporaryFile() as errors:
+            with subprocess.Popen(
+                self._command("fast-import", "--quiet", "--done"),
+                stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                stderr=errors,
+                env=self._env(),
+                start_new_session=True,
+            ) as process:
+                assert process.stdin is not None
+                try:
+                    for data in files:
+                        process.stdin.write(b"blob\ndata %d\n" % len(data))
+                        process.stdin.write(data)
+                        process.stdin.write(b"\n")
+                    process.stdin.write(b"done\n")
+                    process.stdin.close()
+                    code = process.wait(self._timeout)
+                except BrokenPipeError:
+                    code = process.wait(self._timeout)
+                except BaseException:
+                    process.kill()
+                    raise
+            if code:
+                errors.seek(0)
+                raise GitError(self._describe("fast-import", errors.read()))
+
+    # The remote
+
+    def fetch(self) -> str | None:
+        """Get the remote branch. Returns its commit, or None if it does not exist."""
+        ref = f"refs/heads/{self._settings.branch}"
+        commit = self.remote_heads().get(ref)
+        if commit and commit != self.ref(REMOTE):
+            options = ("--quiet", "--no-tags", "--no-write-fetch-head")
+            self._remote("fetch", *options, refs=[f"+{ref}:{REMOTE}"])
+            return self.ref(REMOTE)
+        return commit
+
+    def remote_heads(self) -> dict[str, str]:
+        """The branches of the remote, by full name."""
+        lines = self._remote("ls-remote", "--heads").out.decode(errors="replace").splitlines()
+        return {ref: commit for commit, ref in (line.split("\t", 1) for line in lines)}
+
+    def push(self, commit: str) -> bool:
+        """Push without force. False if the remote has moved in the meantime."""
+        refs = [f"{commit}:refs/heads/{self._settings.branch}"]
+        result = self._remote("push", "--porcelain", "--no-verify", refs=refs, ok=None)
+        if result.code == 0:
+            self.update_ref(REMOTE, commit)
+            return True
+        report = [
+            line for line in result.out.decode(errors="replace").splitlines() if line[:1] == "!"
+        ]
+        moved = ("[rejected]", "cannot lock ref", "failed to update ref", "incorrect old value")
+        if any(sign in line for line in report for sign in moved):
+            return False
+        raise GitError(self._redactor("; ".join(["git push failed", *report, result.error])))
+
+    def tidy(self) -> None:
+        """Let Git pack its data if there is much of it."""
+        self._git("gc", "--auto", "--quiet", interruptible=True)
+
+    def _remote(
+        self,
+        command: str,
+        *options: str,
+        refs: Iterable[str] = (),
+        ok: tuple[int, ...] | None = (0,),
+    ) -> _Result:
+        remote = self._settings.remote
+        assert remote is not None
+        return self._git(command, *options, "--", remote, *refs, ok=ok, interruptible=True)
+
+    # Running git
+
+    def _git(
+        self,
+        *args: str | Path,
+        input: bytes = b"",
+        env: dict[str, str] | None = None,
+        ok: tuple[int, ...] | None = (0,),
+        interruptible: bool = False,
+    ) -> _Result:
+        """Run git on the repository. Raises `GitError` if the exit code is not in `ok`."""
+        return self._run(
+            f"--git-dir={self.path}",
+            *args,
+            input=input,
+            env=env,
+            ok=ok,
+            interruptible=interruptible,
+        )
+
+    def _run(
+        self,
+        *args: str | Path,
+        input: bytes = b"",
+        env: dict[str, str] | None = None,
+        ok: tuple[int, ...] | None = (0,),
+        interruptible: bool = False,
+    ) -> _Result:
+        name = next(str(arg) for arg in args if not re.search("^-|=", str(arg)))
+        command = self._options() + [str(arg) for arg in args]
+        with subprocess.Popen(
+            command,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=self._env() | (env or {}),
+            # A group of its own: a timeout must also end ssh, and Ctrl-C must not reach git.
+            start_new_session=True,
+        ) as process:
+            try:
+                out, error = self._wait(process, input, interruptible)
+            except subprocess.TimeoutExpired:
+                raise GitError(f"git {name} took longer than {self._timeout:.0f} s") from None
+            finally:
+                if process.poll() is None:
+                    os.killpg(process.pid, signal.SIGKILL)
+        result = _Result(process.returncode, out, self._describe(name, error))
+        if ok is not None and result.code not in ok:
+            raise GitError(result.error)
+        return result
+
+    def _wait(
+        self, process: subprocess.Popen[bytes], input: bytes, interruptible: bool
+    ) -> tuple[bytes, bytes]:
+        if not interruptible:
+            return process.communicate(input, self._timeout)
+        waited = 0.0
+        while not self._clock.stopped:
+            try:
+                return process.communicate(input, _POLL)
+            except subprocess.TimeoutExpired:
+                waited += _POLL
+                if waited >= self._timeout:
+                    raise
+        raise Stopped
+
+    def _describe(self, name: str, error: bytes) -> str:
+        lines = [line.strip() for line in error.decode(errors="replace").splitlines()]
+        text = " / ".join(line for line in lines if line and not line.startswith("hint:"))
+        return self._redactor(f"git {name} failed: {text[-1000:] or 'no message'}")
+
+    def _command(self, *args: str) -> list[str]:
+        return [*self._options(), f"--git-dir={self.path}", *args]
+
+    def _options(self) -> list[str]:
+        return ["git", *(arg for key, value in _CONFIG.items() for arg in ("-c", f"{key}={value}"))]
+
+    def _env(self) -> dict[str, str]:
+        # MUNINN_*: git has no use for the secrets.
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "MUNINN_"))}
+        return env | {
+            "LC_ALL": "C",
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": "/dev/null",
+            "GIT_ATTR_NOSYSTEM": "1",
+            "GIT_TERMINAL_PROMPT": "0",
+            "GIT_ASKPASS": "false",
+            "SSH_ASKPASS_REQUIRE": "never",
+            "GIT_SSH_COMMAND": self._ssh_command(),
+        }
+
+    def _ssh_command(self) -> str:
+        def quoted(path: Path) -> str:
+            return '"' + str(path).replace("%", "%%") + '"'
+
+        options = [
+            "BatchMode=yes",
+            "StrictHostKeyChecking=yes",
+            "ConnectTimeout=30",
+            "ServerAliveInterval=15",
+        ]
+        if self._ssh_key:
+            options += [f"IdentityFile={quoted(self._key_file)}", "IdentitiesOnly=yes"]
+            options += ["IdentityAgent=none"]
+        if known_hosts := self._settings.known_hosts:
+            options += [f"UserKnownHostsFile={quoted(known_hosts)}"]
+            options += ["GlobalKnownHostsFile=/dev/null"]
+        # No config file: only what is set here counts.
+        command = ["ssh", "-F", "none", *(arg for option in options for arg in ("-o", option))]
+        return shlex.join(command)
+
+    # Ignore patterns
+
+    def ignored(self, paths: Iterable[str]) -> set[str]:
+        """Those of `paths` that match `git.ignore`, by Git's own rules."""
+        worktree = self.folder / "empty"
+        worktree.mkdir(exist_ok=True)
+        patterns = self.folder / "ignore"
+        patterns.write_text("".join(f"{p}\n" for p in self._settings.ignore), encoding="utf-8")
+        result = self._run(
+            f"--git-dir={self.path}",
+            f"--work-tree={worktree}",
+            "-c",
+            f"core.excludesFile={patterns}",
+            "check-ignore",
+            "--no-index",
+            "--stdin",
+            "-z",
+            # Without `./`, a name that starts with a colon would have a special meaning.
+            input=b"".join(b"./" + os.fsencode(path) + b"\0" for path in paths),
+            ok=(0, 1),
+        )
+        return {os.fsdecode(path).removeprefix("./") for path in result.out.split(b"\0") if path}

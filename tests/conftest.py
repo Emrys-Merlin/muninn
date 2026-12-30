@@ -1,6 +1,7 @@
 import pytest
 from fake_zotero import FakeZotero
 from fakes import FakeClock
+from vaults import World
 
 from muninn.config import CONFIG_ENV, Config, load_config
 
@@ -27,3 +28,9 @@ def config(tmp_path, monkeypatch) -> Config:
 @pytest.fixture
 def zotero() -> FakeZotero:
     return FakeZotero()
+
+
+@pytest.fixture
+def world(tmp_path, config, clock) -> World:
+    """An empty vault and an empty remote."""
+    return World(tmp_path, config, clock)
