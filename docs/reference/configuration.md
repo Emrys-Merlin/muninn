@@ -1,0 +1,57 @@
+# Configuration
+
+**Reference** — facts to look up, not steps.
+
+All jobs read one TOML file. Its path is taken from `MUNINN_CONFIG`; without that variable it is
+`/config/config.toml`. A missing file, an unknown key or a wrong type is an error that names the
+key, and every command that reads the config exits with code 1.
+[`muninn check-config`](cli.md#check-config) shows what a file resolves to.
+
+A job checks only what it needs itself: a container that lacks the settings or secrets of another
+job still starts.
+
+The settings of `[git]` are read and validated already; the `git` job that uses them is not
+available yet.
+
+## Example
+
+Every value shown is the default; a commented line has no default.
+
+```toml
+--8<-- "config.example.toml"
+```
+
+## `[vault]`
+
+| Key | Type | Description |
+|---|---|---|
+| `path` | string | The vault folder, an absolute path |
+| `settings_folder` | string | Name of Obsidian's settings folder, not a path |
+
+## `[git]`
+
+| Key | Type | Allowed | Description |
+|---|---|---|---|
+| `remote` | string | no credentials in the URL | Repository to sync with; required by `git` |
+| `branch` | string | not empty | Branch to sync |
+| `author_name`, `author_email` | string | not empty | Author of muninn's commits |
+| `interval` | integer | ≥ 1 | Seconds between rounds |
+| `quiet_time` | integer | ≥ 0 | Seconds without a file change before a round |
+| `deletion_limit` | integer | ≥ 0 | Most files one side may delete in a round |
+| `max_file_size_mib` | integer | ≥ 1 | Largest file that is committed, in MiB |
+| `ignore` | array of strings | | Patterns for paths Git leaves alone |
+| `conflict_copy_name` | string | uses `{stem}`, `{time}`, `{suffix}`; no `/` | Name of a conflict copy |
+| `settings_files` | array of strings | inside the settings folder | Settings files that are synced |
+
+In `conflict_copy_name`, `{stem}` is the file name without its extension, `{suffix}` the extension
+with its dot, and `{time}` the time of the conflict.
+
+## Environment variables
+
+| Variable | Description |
+|---|---|
+| `MUNINN_CONFIG` | Path of the config file |
+| `MUNINN_GIT_SSH_KEY` | Secret: the private SSH key for the repository |
+
+Every secret has a variant with the suffix `_FILE` that names a file holding the value, for mounted
+secrets (`MUNINN_GIT_SSH_KEY_FILE`). Setting both is an error. An empty variable counts as unset.
