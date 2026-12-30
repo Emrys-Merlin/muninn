@@ -16,13 +16,14 @@ itself once the cause is gone.
 | `the remote deleted N files` | See [Too many deletions](#too-many-deletions) |
 | `the remote deleted all files` | Revert that commit on the remote. muninn never empties the vault |
 | `the history of the remote branch has nothing in common …` | Check `remote` and `branch` in the config. If someone replaced the history on purpose, move the job's state folder away and [connect the two again](connect-existing-repository.md) |
+| `the remote has a branch …, so Git allows none below it` | Rename that branch, or choose another `conflict_branch_prefix` |
 | `… is a file in the vault, but a folder with hidden or ignored files in the repository` | Rename the file in the vault or the folder in the repository |
 
 ## Open problems
 
 | Reason | What to do |
 |---|---|
-| `open conflict: …` | [Resolve the conflict](resolve-conflict.md) |
+| `open conflict: …`, `open conflict in the branch …` | [Resolve the conflict](resolve-conflict.md) |
 | `… is not synced: it is larger than …` | Move the file out of the vault, or add it to `ignore` in the config and restart the job |
 | `… is not synced: it is a symbolic link` or `not a regular file` | Replace it by a real file, or add it to `ignore` |
 | `… is not synced: its name is not valid UTF-8` | Rename the file |
@@ -40,7 +41,7 @@ itself once the cause is gone.
 | `… Could not resolve host`, `Connection timed out`, `took longer than …` | The network or the Git host is down. muninn tries again by itself |
 | `… Permission denied (publickey)` | Check that the public key is a deploy key of this repository and that the secret holds the matching private key |
 | `… Host key verification failed` | The host key is missing in `known_hosts` or has changed. Compare it with the one the host publishes before you update the file |
-| `git push failed: … [remote rejected] …` | The remote refuses the push, for example because the key is read-only, the branch is protected or a file is too large |
+| `git push failed: … [remote rejected] …` | The remote refuses the push, for example because the key is read-only, the branch is protected, new branches are not allowed (with `conflict_mode = "branch"`) or a file is too large |
 | `git lfs failed: …` | The content of an attachment could not be uploaded, and nothing is pushed without it. Check that the host lets this key write to LFS, that the LFS storage is not used up, and that the [LFS server can be reached](sync-with-git.md#git-lfs) |
 | `the remote changed 5 times during the round` | Something pushes all the time. If it is another sync tool, [stop it](connect-existing-repository.md#stop-other-tools-first) |
 | `the vault keeps changing` | For an hour no moment was quiet for `quiet_time` seconds. Find what writes to the vault, or lower `quiet_time` |

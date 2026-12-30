@@ -3,13 +3,14 @@
 import logging
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
 from muninn.clock import Clock
 from muninn.config import Config
 from muninn.git.apply import Applier
+from muninn.git.branches import ConflictBranches
 from muninn.git.lfs_store import LfsStore
 from muninn.git.merge import ConflictNames, Merger
 from muninn.git.repo import BASE, GitError, Repo, Stopped, Tree
@@ -39,6 +40,13 @@ class Differences:
     problems: list[str]
 
 
+@dataclass(frozen=True)
+class Merge:
+    commit: str
+    branches: dict[str, str] = field(default_factory=dict)
+    """Commits with the remote's version of files in conflict, by the branch to push them to."""
+
+
 class GitSync:
     def __init__(
         self, config: Config, clock: Clock, folder: Path | None = None, *, dry: bool = False
@@ -54,6 +62,7 @@ class GitSync:
         size = config.git.max_file_size_mib
         self._snapshots = Snapshots(self.repo, self._lfs, self.vault, self.scope, size)
         self._applier = Applier(self.repo, self._lfs, self.vault, self.scope, size)
+        self._branches = ConflictBranches(self.repo, self.scope, config)
         self._names = ConflictNames(config.git.conflict_copy_name)
         self._busy_since: datetime | None = None
         self._allow = "run `muninn git once --allow-deletions {}`"
@@ -235,24 +244,29 @@ class GitSync:
         """
         for _ in range(ATTEMPTS):
             theirs = self.repo.fetch()
-            merged = self._merge(snapshot, ours, theirs, union=union) if theirs else ours
+            merge = self._merge(snapshot, ours, theirs, union=union) if theirs else Merge(ours)
+            merged = merge.commit
             tree = self.repo.tree(merged)
             self._check_deletions(snapshot.tree, tree, limit, "the remote")
             if self.scope.select(snapshot.tree) and not self.scope.select(tree):
                 raise NeedsPerson("the remote deleted all files; muninn does not empty the vault")
-            if merged == theirs or self._dry:
+            if merged == theirs:
+                return merged
+            if self._dry:
+                self.plan.extend(f"branch: added {name}" for name in merge.branches)
+                self.repo.saw(merge.branches)
                 return merged
             # First the content: nobody may ever see a pointer without it.
             self._lfs.upload(theirs or merged)
-            if self.repo.push(merged):
+            if self.repo.push(merged, *([merge.branches] if merge.branches else [])):
                 return merged
             log.info("the remote changed during the round; merging again")
         raise RetryableFailure(f"the remote changed {ATTEMPTS} times during the round")
 
-    def _merge(self, snapshot: Snapshot, ours: str, theirs: str, *, union: bool) -> str:
+    def _merge(self, snapshot: Snapshot, ours: str, theirs: str, *, union: bool) -> Merge:
         """The commit that contains both `ours` and `theirs`."""
         if self.repo.is_ancestor(theirs, ours):
-            return ours
+            return Merge(ours)
         their_tree = self.repo.tree(theirs)
         merger = Merger(
             self.scope,
@@ -261,6 +275,7 @@ class GitSync:
             snapshot.tree,
             their_tree,
             snapshot.scan.names,
+            branches=self._config.git.conflict_mode == "branch",
         )
         parents = [ours, theirs]
         if union:
@@ -269,10 +284,28 @@ class GitSync:
         elif self.repo.is_ancestor(ours, theirs):
             tree = merger.fit(dict(their_tree))
             if tree == their_tree:
-                return theirs
+                return Merge(theirs)
         else:
             tree = merger.merge(self.repo, ours, theirs)
+        if not merger.aside:
+            return Merge(self._commit_merge(merger, tree, parents))
+        name = self._branches.name(self._clock.now())
+        while merger.aside:
+            merged = self._commit_merge(merger, tree, parents, name)
+            branch = self._branches.commit(merger, ours, theirs)
+            unsuitable = self._branches.unsuitable(merger, merged, branch)
+            if not unsuitable:
+                return Merge(merged, {name: branch})
+            merger.copy_aside(tree, unsuitable)
+        return Merge(self._commit_merge(merger, tree, parents))
+
+    def _commit_merge(
+        self, merger: Merger, tree: Tree, parents: list[str], branch: str | None = None
+    ) -> str:
         message = "Merge the vault with the remote\n"
+        if branch:
+            message += f"\nIn conflict, with the remote's version in the branch {branch}:\n"
+            message += "".join(f"- {show(path)}\n" for path in sorted(merger.aside))
         if merger.copies:
             message += "\nConflict copies:\n" + "".join(f"- {show(c)}\n" for c in merger.copies)
             for copy in merger.copies:
@@ -286,18 +319,18 @@ class GitSync:
         added, deleted = changed - snapshot.tree.keys(), changed - tree.keys()
         self._note("vault", added=added, changed=changed - added - deleted, deleted=deleted)
         if self._dry:
-            return self._conflicts(snapshot.scan.names | added)
+            return self._conflicts(snapshot.scan.names | added, merged)
         applied = self._applier.apply(snapshot, tree, merged)
         if applied.complete:
             # Too early, and the next round would take what is missing for the vault's own change
             # and undo it on the remote. Until then the base is the snapshot.
             self.repo.update_ref(BASE, merged)
-        return applied.problems() + self._conflicts(applied.names)
+        return applied.problems() + self._conflicts(applied.names, merged)
 
-    def _conflicts(self, names: set[str]) -> list[str]:
-        return [
-            f"open conflict: {show(name)}" for name in sorted(names) if self._names.matches(name)
-        ]
+    def _conflicts(self, names: set[str], merged: str) -> list[str]:
+        """Open conflicts of both kinds, whichever the config asks for now."""
+        copies = [name for name in sorted(names) if self._names.matches(name)]
+        return [f"open conflict: {show(name)}" for name in copies] + self._branches.open(merged)
 
     def _snapshot(
         self, base: Tree, commit: str | None, *, may_be_empty: bool = False

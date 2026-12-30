@@ -57,11 +57,14 @@ can contain API keys.
 | `max_file_size_mib` | integer | ≥ 1 | Largest file that is committed, or downloaded from Git LFS, in MiB |
 | `ignore` | array of strings | | Patterns for paths Git leaves alone |
 | `conflict_copy_name` | string | uses `{stem}`, `{time}`, `{suffix}`; no `/` | Name of a conflict copy |
+| `conflict_mode` | string | `copy`, `branch` | What becomes of the remote's version in a [conflict](../explanation/git-sync.md#conflicts): a copy in the vault, or a branch on the remote. The remote must support atomic pushes for `branch` |
+| `conflict_branch_prefix` | string | beginning of a branch name; `branch` must not start with it | The time of the conflict in UTC follows it |
 | `settings_files` | array of strings | inside the settings folder | Settings files that are synced |
 
 In `conflict_copy_name`, `{stem}` is the file name without its extension, `{suffix}` the extension
 with its dot, and `{time}` the time of the conflict in UTC, such as `2026-01-31T12-00-00`. An open
-conflict is recognised by this name, so settle open conflicts before you change the setting.
+conflict is recognised by this name, so settle open conflicts before you change the setting. The same
+goes for `conflict_branch_prefix`. `conflict_mode` can be changed at any time.
 
 `ignore` applies to files that are in scope anyway (see
 [Two-way Git sync](../explanation/git-sync.md#what-is-in-scope)); it cannot bring hidden files in.

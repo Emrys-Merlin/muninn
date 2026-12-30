@@ -5,7 +5,8 @@
 muninn looks after an [Obsidian](https://obsidian.md) vault on a server, without a desktop app:
 
 - **Git sync, both ways.** Changes from Obsidian Sync go to a Git remote, and changes pushed to that
-  remote come back into the vault. If both sides changed the same lines, both versions are kept.
+  remote come back into the vault. If both sides changed the same lines, both versions are kept,
+  as a copy in the vault or as a branch to merge.
 - **Zotero import.** Tag a paper in Zotero, on any device, and a literature note with its
   annotations, figures and handwriting appears in the vault.
 

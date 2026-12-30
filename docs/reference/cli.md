@@ -109,7 +109,7 @@ time it is refused. How to choose is explained in
 |---|---|
 | *(none)* | If the remote is empty, push the vault. Otherwise list the files that are only in the vault, only in the repository or different in both, and change nothing |
 | `--base COMMIT` | The vault last matched this commit of the branch: merge what both sides changed since then |
-| `--keep-all` | Keep the files of both sides. Where they differ, the vault's version keeps the name and the repository's becomes a conflict copy; for settings files, the vault's version wins |
+| `--keep-all` | Keep the files of both sides. Where they differ, the vault's version keeps the name and the repository's becomes a conflict copy, whatever `conflict_mode` says; for settings files, the vault's version wins |
 | `--dry-run` | Show what would happen; changes nothing |
 | `--allow-deletions N` | As for `git once` |
 
@@ -128,10 +128,10 @@ minute at most if another muninn process is working.
 
 | Option | Description |
 |---|---|
-| `--dry-run` | List what would be committed (`commit:`) and what would change in the vault (`vault:`); changes nothing and does not wait |
+| `--dry-run` | List what would be committed (`commit:`) and what would change in the vault (`vault:`) and which conflict branch would be pushed (`branch:`); changes nothing and does not wait |
 | `--allow-deletions N` | Raise the `deletion_limit` to N for this one round, for deletions on either side |
 
-Prints open problems, such as conflict copies or files that are too large. Exits with code 0 if the round worked, even
+Prints open problems, such as conflicts or files that are too large. Exits with code 0 if the round worked, even
 with open problems, and 1 if it failed or a guard stopped it.
 
 ## git run

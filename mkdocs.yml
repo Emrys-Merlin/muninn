@@ -82,6 +82,7 @@ nav:
       - Connect an existing repository: how-to/connect-existing-repository.md
       - Watch the status: how-to/watch-status.md
       - Resolve a conflict: how-to/resolve-conflict.md
+      - Open pull requests for conflicts: how-to/open-pull-requests-for-conflicts.md
       - Fix the Git sync: how-to/fix-git-sync.md
       - Upgrade: how-to/upgrade.md
       - Roll back a release: how-to/roll-back.md

@@ -46,5 +46,6 @@ Two questions need two answers, so there are two endpoints.
   body.
 
 Every job serves both, and `/status` reads the shared folder, so it still answers for a job whose
-container is gone. A conflict counts as open for as long as its conflict copy is in the vault: merging
-the note and deleting the copy is all it takes to clear the alert.
+container is gone. A conflict counts as open for as long as its conflict copy is in the vault, or its
+conflict branch is on the remote and not merged. Settling the conflict is all it takes to clear the
+alert.

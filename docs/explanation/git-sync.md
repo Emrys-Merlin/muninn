@@ -44,8 +44,32 @@ Edits to different parts of a note merge by themselves. When they overlap:
 - A new file from the remote whose name differs from an existing one only in case or Unicode encoding
   becomes a conflict copy too, because many devices take the two names for the same file. The same
   goes for a file on one side with the name of a folder on the other.
+- With `conflict_mode = "branch"`, the remote's version goes to a [branch](#conflict-branches) instead
+  of a copy.
 - **Settings files are not merged line by line**, because half of one JSON file and half of another is
   a broken file. The vault's version wins; the other one remains in the Git history.
+
+### Conflict branches
+
+A copy works for everybody, also for those who only use Obsidian, so it is the default. Who works with
+Git anyway can have a branch instead: no second file on every device, and a normal merge to settle it.
+
+The merge in a round is the same. The vault's version stays, and all other changes go through. The
+remote's version of the files in conflict becomes one commit on a new branch, pushed together with the
+merge: either both arrive or none.
+
+**The branch starts at the common ancestor**, the commit on which both sides last agreed. So merging it
+brings up the same conflict, for a person to decide. A branch that starts at the merge would replace the
+vault's version without a question, and the remote's own commit is already part of the merge, so there
+would be nothing left to merge. Before the push muninn tries the merge. A file about which Git would not
+ask gets a copy.
+
+The conflict is open until the synced branch contains the conflict branch, or the branch is gone. muninn
+sees that in the list of branches that it gets from the remote in every round. It never changes or
+deletes a conflict branch.
+
+Names that clash, and a first sync that keeps all files of both sides, always make copies: there is no
+common ancestor to start from, or nothing to merge.
 
 ## What is in scope
 
