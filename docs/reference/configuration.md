@@ -49,7 +49,7 @@ can contain API keys.
 |---|---|---|---|
 | `remote` | string | no credentials in the URL | Repository to sync with; required by `git` |
 | `branch` | string | not empty | Branch to sync |
-| `known_hosts` | string | absolute path | SSH host keys to trust; unset, `~/.ssh/known_hosts` and `/etc/ssh/ssh_known_hosts` |
+| `known_hosts` | string | absolute path | File with the SSH host keys to trust, see [below](#ssh-host-keys) |
 | `author_name`, `author_email` | string | not empty | Author of muninn's commits |
 | `interval` | integer | ≥ 1 | Seconds between rounds |
 | `quiet_time` | integer | ≥ 0 | Seconds without a file change before a round |
@@ -66,6 +66,18 @@ conflict is recognised by this name, so settle open conflicts before you change 
 `ignore` applies to files that are in scope anyway (see
 [Two-way Git sync](../explanation/git-sync.md#what-is-in-scope)); it cannot bring hidden files in.
 If the repository tracks an ignored file, that file stays there as it is.
+
+### SSH host keys
+
+muninn takes the SSH host keys from the first of these that applies:
+
+1. The file `known_hosts` names. If it cannot be read, `git` does not start.
+2. A file called `known_hosts` in the folder of the config file.
+3. SSH's usual files, `~/.ssh/known_hosts` and `/etc/ssh/ssh_known_hosts`.
+
+In a container, all of these are paths inside the container. An unknown host key is never accepted.
+[`muninn check-config`](cli.md#check-config) shows the file from 1 or 2; with 3 it says that
+`known_hosts` is not set.
 
 ## `[import]`
 

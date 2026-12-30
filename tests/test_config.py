@@ -91,6 +91,29 @@ def test_remote_is_only_needed_by_git(tmp_path) -> None:
         config.require("git")
 
 
+def test_known_hosts_next_to_the_config(tmp_path, monkeypatch) -> None:
+    env = write(tmp_path, "[git]\nremote = '/srv/v'")
+    assert load_config(env).git.known_hosts is None
+    (tmp_path / "known_hosts").touch()
+    config = load_config(env)
+    assert config.git.known_hosts == tmp_path / "known_hosts"
+    config.require("git")
+    monkeypatch.chdir(tmp_path)
+    assert load_config({CONFIG_ENV: "config.toml"}).git.known_hosts == tmp_path / "known_hosts"
+
+
+def test_known_hosts_that_is_set_wins(tmp_path) -> None:
+    (tmp_path / "known_hosts").touch()
+    other = tmp_path / "other"
+    env = write(tmp_path, f"[git]\nremote = '/srv/v'\nknown_hosts = '{other}'")
+    config = load_config(env)  # The other jobs still start.
+    with pytest.raises(ConfigError, match=rf"git\.known_hosts: cannot read {other}: No such file"):
+        config.require("git")
+    other.touch()
+    config.require("git")
+    assert config.git.known_hosts == other
+
+
 def test_missing_file(tmp_path) -> None:
     with pytest.raises(ConfigError, match=CONFIG_ENV):
         load_config({CONFIG_ENV: str(tmp_path / "none.toml")})
@@ -143,6 +166,16 @@ def test_check_config_lists_unmet_needs(tmp_path, monkeypatch, capsys) -> None:
     out = capsys.readouterr().out
     assert f"# {KEY}: not set" in out
     assert "# the git job cannot start: git.remote is not set" in out
+
+
+def test_check_config_shows_known_hosts(tmp_path, monkeypatch, capsys) -> None:
+    monkeypatch.setenv(CONFIG_ENV, write(tmp_path, "")[CONFIG_ENV])
+    assert main(["check-config"]) == 0
+    assert "# known_hosts is not set" in capsys.readouterr().out
+    file = tmp_path / "known_hosts"
+    file.touch()
+    assert main(["check-config"]) == 0
+    assert tomllib.loads(capsys.readouterr().out)["git"]["known_hosts"] == str(file)
 
 
 def test_check_config_exits_1_on_a_bad_config(tmp_path, monkeypatch, capsys) -> None:

@@ -28,8 +28,9 @@ stable_after = 60
 # The repository to sync with. No default: `muninn git` does not start without it.
 # remote = "git@git.example.com:someone/vault.git"
 branch = "main"
-# File with the SSH host key of the remote (absolute path). Unset, SSH's usual files are used.
-# known_hosts = "/config/known_hosts"
+# File with the SSH host key of the remote (absolute path, as muninn sees it). Only needed if it is
+# not called `known_hosts` next to this file. With neither, SSH's usual files are used.
+# known_hosts = "/somewhere/else/known_hosts"
 # Author of the commits muninn makes.
 author_name = "muninn"
 author_email = "muninn@localhost"

@@ -21,6 +21,7 @@ class GitSettings(Section):
     remote: str | None = None
     branch: str = "main"
     known_hosts: Path | None = None
+    """Unset, `load_config()` fills in a file `known_hosts` next to the config, if there is one."""
     author_name: str = "muninn"
     author_email: str = "muninn@localhost"
     interval: int = 60
@@ -62,7 +63,13 @@ class GitSettings(Section):
                 raise ConfigError("git.settings_files: must be paths inside the settings folder")
 
     def missing(self, secrets: Mapping[str, Secret]) -> list[str]:
-        return [] if self.remote else ["git.remote is not set"]
+        missing = [] if self.remote else ["git.remote is not set"]
+        if self.known_hosts is not None:
+            try:
+                self.known_hosts.open("rb").close()
+            except OSError as error:
+                missing.append(f"git.known_hosts: cannot read {self.known_hosts}: {error.strerror}")
+        return missing
 
 
 def _check_remote(remote: str) -> None:

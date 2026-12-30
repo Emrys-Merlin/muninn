@@ -9,7 +9,7 @@ import keyword
 import os
 import tomllib
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from muninn.config.base import ConfigError, Secret, Section, read_secret, read_section
@@ -105,4 +105,9 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
         for name in cls.secrets:
             if secret := read_secret(env, name):
                 secrets[name] = secret
-    return Config(path=path, secrets=secrets, **sections)  # ty: ignore[invalid-argument-type]
+    config = Config(path=path, secrets=secrets, **sections)  # ty: ignore[invalid-argument-type]
+    # Filled in here, so that `check-config` shows what the job uses.
+    beside = path.absolute().with_name("known_hosts")
+    if config.git.known_hosts is None and beside.is_file():
+        config = replace(config, git=replace(config.git, known_hosts=beside))
+    return config
