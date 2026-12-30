@@ -8,6 +8,8 @@ from contextlib import suppress
 from dataclasses import dataclass, field
 
 from muninn.atomic import atomic_create, atomic_write, sync_folder
+from muninn.git.lfs import Pointer, write_pointer
+from muninn.git.lfs_store import Downloads, LfsStore, Unavailable
 from muninn.git.repo import GitError, Repo, Tree, blob_id
 from muninn.git.scope import Scope, fold, nfc, parents, respell, show
 from muninn.git.snapshot import Snapshot
@@ -53,17 +55,28 @@ class _Changes:
     create: dict[str, str] = field(default_factory=dict)
     delete: dict[str, str] = field(default_factory=dict)
 
+    def written(self) -> dict[str, str]:
+        """The new content of all files that get one."""
+        replaced = {path: new for path, (_, new) in self.replace.items()}
+        return dict(sorted(replaced.items())) | dict(sorted(self.create.items()))
+
 
 class Applier:
-    def __init__(self, repo: Repo, vault: Vault, scope: Scope) -> None:
+    def __init__(
+        self, repo: Repo, lfs: LfsStore, vault: Vault, scope: Scope, max_size_mib: int
+    ) -> None:
         self._repo = repo
+        self._lfs = lfs
+        self._max_size_mib = max_size_mib
         self._vault = vault
         self._scope = scope
 
-    def apply(self, snapshot: Snapshot, merged: Tree) -> Applied:
-        """Change the vault from `snapshot` to `merged`."""
+    def apply(self, snapshot: Snapshot, merged: Tree, commit: str) -> Applied:
+        """Change the vault from `snapshot` to `merged`, the tree of `commit`."""
         changes = self._changes(snapshot, merged)
         result = Applied(set(snapshot.scan.names))
+        pointers = self._repo.pointers(changes.written().values())
+        self._drop_present(changes, pointers, result)
 
         def delete(path: str) -> None:
             if self._try(result, path, lambda: self._delete(path, changes.delete[path])):
@@ -75,7 +88,8 @@ class Applier:
         first = {path for paths in waiting.values() for path in paths}
         for path in sorted(first):
             delete(path)
-        with self._repo.blobs() as read:
+        with self._repo.blobs() as blob:
+            read = self._reader(blob, snapshot, changes, pointers, commit)
             for path, (old, new) in sorted(changes.replace.items()):
                 self._try(result, path, lambda p=path, o=old, n=new: self._replace(p, o, read(n)))
             for path, new in sorted(changes.create.items()):
@@ -86,7 +100,69 @@ class Applier:
         # Not `first` again: by now, a new file may have the name.
         for path in sorted(changes.delete.keys() - first):
             delete(path)
+        if pointers:
+            waiting_for = (oid for path, oid in changes.written().items() if path in result.blocked)
+            self._lfs.clean(pointers[oid].sha256 for oid in waiting_for if oid in pointers)
         return result
+
+    def _drop_present(
+        self, changes: _Changes, pointers: dict[str, Pointer], result: Applied
+    ) -> None:
+        """Take out the large files whose content is in the vault already."""
+        for path, oid in changes.written().items():
+            if oid not in pointers:
+                continue
+            try:
+                data = self._current(path)
+            except _Blocked, VaultBusy, OSError, RetryableFailure:
+                continue  # Whoever writes the file will meet it again.
+            if data is not None and blob_id(write_pointer(data)) == oid:
+                changes.replace.pop(path, None)
+                changes.create.pop(path, None)
+                result.names.add(path)
+
+    def _reader(
+        self,
+        blob: Callable[[str], bytes],
+        snapshot: Snapshot,
+        changes: _Changes,
+        pointers: dict[str, Pointer],
+        commit: str,
+    ) -> Callable[[str], bytes]:
+        """Like `blob`, but returns the content for a pointer."""
+        # A file that was moved or copied need not be downloaded.
+        here = {
+            entry.oid: snapshot.disk[path]
+            for path, entry in snapshot.tree.items()
+            if entry.oid in pointers
+            and path in snapshot.disk
+            and path not in snapshot.left_out
+            and path not in snapshot.stubs
+        }
+        limit = self._max_size_mib << 20
+        order = (
+            oid
+            for oid in changes.written().values()
+            if oid in pointers and oid not in here and pointers[oid].size <= limit
+        )
+        downloads = Downloads(self._repo, pointers, order, commit)
+
+        def read(oid: str) -> bytes:
+            if oid not in pointers:
+                return blob(oid)
+            if oid in here:
+                data = self._vault.read(here[oid])
+                if blob_id(write_pointer(data)) != oid:
+                    raise _Edited
+                return data
+            if pointers[oid].size > limit:
+                raise _Blocked(f"it is larger than {self._max_size_mib} MiB")
+            try:
+                return downloads.get(oid)
+            except Unavailable as error:
+                raise _Blocked(str(error)) from None
+
+        return read
 
     def _changes(self, snapshot: Snapshot, merged: Tree) -> _Changes:
         old = {path: entry.oid for path, entry in snapshot.tree.items() if entry.regular}
@@ -107,6 +183,8 @@ class Applier:
                 changes.replace[snapshot.disk[source]] = (old[source], new[path])
         for path in gone:
             changes.delete[snapshot.disk[path]] = old[path]
+        for path in snapshot.stubs - changed:
+            changes.replace[snapshot.disk[path]] = (old[path], old[path])
         return changes
 
     def _try(self, result: Applied, path: str, action: Callable[[], None]) -> bool:
@@ -130,8 +208,8 @@ class Applier:
             return True
         return False
 
-    def _current(self, path: str) -> str | None:
-        """The ID of the file's content now, or None if there is no such file."""
+    def _current(self, path: str) -> bytes | None:
+        """The file's content now, or None if there is no such file."""
         for name in [*reversed(parents(path)), path]:
             try:
                 mode = (self._vault.path / name).lstat().st_mode
@@ -144,14 +222,14 @@ class Applier:
                 raise _Blocked(f"{show(name)} is not a folder")
         if not stat.S_ISREG(mode):
             raise _Blocked("something else has this name")
-        return blob_id(self._vault.read(path))
+        return self._vault.read(path)
 
     def _replace(self, path: str, old: str, data: bytes) -> None:
         def check() -> None:
-            if self._current(path) != old:
+            if not _is(self._current(path), old):
                 raise _Edited
 
-        if self._current(path) == blob_id(data):
+        if self._current(path) == data:
             return
         check()
         atomic_write(self._vault.path / path, data, check=check)
@@ -168,14 +246,14 @@ class Applier:
                 atomic_create(target, data)
             except FileExistsError:
                 raise _Edited from None
-        elif current != blob_id(data):
+        elif current != data:
             raise _Edited
 
     def _delete(self, path: str, old: str) -> None:
         current = self._current(path)
         if current is None:
             return
-        if current != old:
+        if not _is(current, old):
             raise _Edited
         target = self._vault.path / path
         target.unlink()
@@ -184,6 +262,11 @@ class Applier:
         with suppress(OSError):
             for folder in parents(path):
                 os.rmdir(self._vault.path / folder)
+
+
+def _is(data: bytes | None, oid: str) -> bool:
+    """Whether `oid` stands for the file `data`, directly or as a pointer of Git LFS."""
+    return data is not None and oid in (blob_id(data), blob_id(write_pointer(data)))
 
 
 def _in_the_way(changes: _Changes) -> dict[str, list[str]]:

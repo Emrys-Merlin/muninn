@@ -14,7 +14,6 @@ itself once the cause is gone.
 | `the vault folder … is missing`, `the vault … is empty` | Check the volume mount. If the vault really is new, wait until Obsidian Sync has filled it |
 | `the vault deleted N files` | See [Too many deletions](#too-many-deletions) |
 | `the remote deleted N files` | See [Too many deletions](#too-many-deletions) |
-| `the repository keeps N files in Git LFS` | muninn does not support LFS. Add the files to `ignore` in the config, which leaves them out of the sync, or stop using LFS in the repository |
 | `the remote deleted all files` | Revert that commit on the remote. muninn never empties the vault |
 | `the history of the remote branch has nothing in common …` | Check `remote` and `branch` in the config. If someone replaced the history on purpose, move the job's state folder away and [connect the two again](connect-existing-repository.md) |
 | `… is a file in the vault, but a folder with hidden or ignored files in the repository` | Rename the file in the vault or the folder in the repository |
@@ -29,6 +28,9 @@ itself once the cause is gone.
 | `… is not synced: its name is not valid UTF-8` | Rename the file |
 | `… is not synced: another file has the same name in a different encoding` | Two files look alike but are encoded differently, as with `ü` from macOS and Linux. Merge them and delete one |
 | `… is not synced: the repository has a file where the vault has a folder, or vice versa` | Rename one of the two |
+| `… is not synced: it is only a pointer of Git LFS, not the file itself` | Another tool put a pointer into the vault. Replace it by the real file, or delete it |
+| `… cannot be updated in the vault: no content from the Git LFS server …` | Read the message in brackets. If the content is missing on the server, push it from a clone that has it: `git lfs push --all origin` |
+| `… cannot be updated in the vault: it is larger than …` | Raise `max_file_size_mib`, or add the file to `ignore` |
 | `… cannot be updated in the vault: …` | Fix what the message says: free disk space, permissions of the vault folder, or a link in the path |
 
 ## Failed N times in a row
@@ -39,6 +41,7 @@ itself once the cause is gone.
 | `… Permission denied (publickey)` | Check that the public key is a deploy key of this repository and that the secret holds the matching private key |
 | `… Host key verification failed` | The host key is missing in `known_hosts` or has changed. Compare it with the one the host publishes before you update the file |
 | `git push failed: … [remote rejected] …` | The remote refuses the push, for example because the key is read-only, the branch is protected or a file is too large |
+| `git lfs failed: …` | The content of an attachment could not be uploaded, and nothing is pushed without it. Check that the host lets this key write to LFS, that the LFS storage is not used up, and that the [LFS server can be reached](sync-with-git.md#git-lfs) |
 | `the remote changed 5 times during the round` | Something pushes all the time. If it is another sync tool, [stop it](connect-existing-repository.md#stop-other-tools-first) |
 | `the vault keeps changing` | For an hour no moment was quiet for `quiet_time` seconds. Find what writes to the vault, or lower `quiet_time` |
 | `cannot read …` | Give the job's user access to the file or folder, or add the folder to `ignore` |

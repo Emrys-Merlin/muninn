@@ -1,5 +1,6 @@
 """Git LFS: large files are kept on a server of their own, and Git has a small pointer to each."""
 
+import hashlib
 import re
 from typing import NamedTuple
 
@@ -22,3 +23,13 @@ def parse_pointer(data: bytes) -> Pointer | None:
     """The pointer that `data` is, or None if it is a file of its own."""
     match = _POINTER.fullmatch(data)
     return Pointer(match[1].decode(), int(match[2])) if match else None
+
+
+def write_pointer(data: bytes) -> bytes:
+    """What Git gets in place of the file `data`. An empty file stays as it is."""
+    if not data:
+        return data
+    digest = hashlib.sha256(data).hexdigest()
+    return (
+        f"version https://git-lfs.github.com/spec/v1\noid sha256:{digest}\nsize {len(data)}\n"
+    ).encode()

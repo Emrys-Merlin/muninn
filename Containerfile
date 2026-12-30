@@ -33,9 +33,9 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 
 FROM python:3.14-slim-trixie
-# git and ssh for the Git sync. ca-certificates for HTTPS.
+# git, git-lfs and ssh for the Git sync. ca-certificates for HTTPS.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates git openssh-client \
+    && apt-get install -y --no-install-recommends ca-certificates git git-lfs openssh-client \
     && rm -rf /var/lib/apt/lists/*
 # Node.js and npm, from the official image of the same Debian release (amd64 and arm64).
 COPY --from=node /usr/local/bin/node /usr/local/bin/node

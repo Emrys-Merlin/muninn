@@ -54,7 +54,7 @@ can contain API keys.
 | `interval` | integer | ≥ 1 | Seconds between rounds |
 | `quiet_time` | integer | ≥ 0 | Seconds without a file change before a round |
 | `deletion_limit` | integer | ≥ 0 | Most files one side may delete in a round |
-| `max_file_size_mib` | integer | ≥ 1 | Largest file that is committed, in MiB |
+| `max_file_size_mib` | integer | ≥ 1 | Largest file that is committed, or downloaded from Git LFS, in MiB |
 | `ignore` | array of strings | | Patterns for paths Git leaves alone |
 | `conflict_copy_name` | string | uses `{stem}`, `{time}`, `{suffix}`; no `/` | Name of a conflict copy |
 | `settings_files` | array of strings | inside the settings folder | Settings files that are synced |

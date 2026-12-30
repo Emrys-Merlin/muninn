@@ -59,8 +59,7 @@ the config settles such a report. A version that the repository already has stay
 come from the remote stay in the repository and are never written to the vault.
 
 A file is committed byte for byte. `.gitattributes` and the user's Git settings have no effect, so
-there is no line ending conversion. Git LFS is not supported: it keeps only small pointers in Git, and
-muninn would take those for the files themselves. So it stops when it finds LFS in the repository.
+there is no line ending conversion. The one exception is Git LFS.
 
 muninn writes temporary files next to the final ones, with names that start with `.muninn-tmp-`.
 Neither side picks them up: hidden files are out of scope here, and Obsidian Sync skips hidden files
@@ -69,12 +68,29 @@ other than the settings folder. After a crash the next rounds remove them.
 A path out of scope is not the same as a deleted file. If the repository already tracks such paths,
 muninn carries them along unchanged in every commit.
 
+## Git LFS
+
+With Git LFS, Git has only a small pointer to a large file, and the content is on a server of its own.
+The vault always has the content, because no other device could do anything with a pointer. muninn
+translates where the two meet: on the way into Git a file becomes its pointer, on the way into the
+vault a pointer becomes its file. The merge in between sees pointers only, which differ exactly when
+the files do.
+
+- The `.gitattributes` files of the repository decide which files belong to LFS. muninn never changes
+  them.
+- A file keeps the form it has in the repository until its content changes. So turning LFS on or off
+  does not make muninn convert the whole vault.
+- **The content is uploaded before the pointer is pushed.** Until then it waits in the state folder,
+  also after a crash. Otherwise others would get a pointer to nothing.
+- **A pointer is never written to the vault.** If the content cannot be fetched, the vault keeps what
+  it has, `/status` names the file, and every round tries again.
+- A file that was only moved is not downloaded again.
+
 ## Guards
 
 A sync tool's worst failure is spreading an accident. A round stops, changes nothing and reports itself
 in `/status` when:
 
-- the repository keeps files in Git LFS,
 - the vault is missing or empty, for instance because a volume is not mounted,
 - the remote deleted every file, or
 - one side deleted more files than a configured limit. Files that only moved do not count. For a
