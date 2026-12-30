@@ -55,6 +55,15 @@ muninn supports repositories that keep attachments in Git LFS, and there is noth
 clone, commit `.gitattributes` and push. [Two-way Git sync](../explanation/git-sync.md#git-lfs) explains
 how it works.
 
+What to expect after turning it on:
+
+- Files that are in the repository already stay as they are until their content changes. If you converted
+  them in the clone, for example with `git add --renormalize .`, the files in the vault do not change, and
+  the log does not mention them.
+- The first new or changed attachments are uploaded before their commit is pushed. The log says
+  `uploading … files to Git LFS`, and then nothing until the upload is done, which can take a few minutes.
+  The commit appears on the remote after that.
+
 Check before the first sync:
 
 - The key must be allowed to **upload to LFS**, not only to push. Whether a deploy key is depends on the

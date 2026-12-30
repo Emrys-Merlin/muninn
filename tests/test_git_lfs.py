@@ -1,6 +1,7 @@
 """Repositories that keep attachments in Git LFS."""
 
 import hashlib
+import logging
 import shutil
 from pathlib import Path
 
@@ -100,6 +101,50 @@ def test_both_ways(lfs: World) -> None:
     lfs.commit({"Folder/Remote.png": None})
     assert lfs.round() == []
     settled(lfs, {})
+
+
+def vault_lines(caplog) -> list[str]:
+    """What the log says about changes in the vault since the last call."""
+    lines = [message for message in caplog.messages if message.startswith("vault: ")]
+    caplog.clear()
+    return lines
+
+
+def test_log_of_a_conversion(world: World, caplog) -> None:
+    """Only files with new content count as changed, whether they turn into pointers or back."""
+    caplog.set_level(logging.INFO)
+    git(world.clone, "lfs", "install", "--local")
+    world.write({**SEED, "A.png": IMAGE, "B.png": IMAGE + b"b"})
+    world.round()
+    vault_lines(caplog)
+    world.commit(ATTRIBUTES)
+    world.commit({"A.png": IMAGE + b" ", "B.png": OTHER})
+    world.commit({"A.png": IMAGE})
+    with world.sync.rehearsal() as rehearsal:
+        assert rehearsal.round() == []
+        assert rehearsal.plan == ["vault: changed B.png"]
+    assert world.round() == []
+    assert vault_lines(caplog) == ["vault: changed B.png"]
+    settled(world, {"A.png": IMAGE, "B.png": OTHER})
+    world.commit({".gitattributes": "", "B.png": IMAGE})
+    git(world.clone, "add", "--renormalize", ".")
+    # Empty if Git was not sure that A.png is unchanged, and converted it in the commit before.
+    git(world.clone, "commit", "--allow-empty", "-m", "Do not track images")
+    git(world.clone, "push", "origin", "HEAD:main")
+    assert world.round() == []
+    assert vault_lines(caplog) == ["vault: changed B.png"]
+    assert images(world) == {"A.png": IMAGE, "B.png": IMAGE}
+
+
+def test_log_of_an_upload(lfs: World, caplog) -> None:
+    caplog.set_level(logging.INFO)
+    lfs.write({"A.png": IMAGE, "B.png": OTHER})
+    lfs.round()
+    assert "uploading 2 files to Git LFS; this can take a few minutes" in caplog.messages
+    caplog.clear()
+    lfs.write({"A.png": None, "Note.md": "No attachment"})
+    lfs.round()
+    assert not [message for message in caplog.messages if "Git LFS" in message]
 
 
 @pytest.mark.parametrize("side", ["vault", "remote"])
@@ -212,7 +257,8 @@ def test_refused_upload(lfs: World) -> None:
     assert on_server(lfs, IMAGE).read_bytes() == IMAGE
 
 
-def test_switched_on_and_off(world: World) -> None:
+def test_switched_on_and_off(world: World, caplog) -> None:
+    caplog.set_level(logging.INFO)
     git(world.clone, "lfs", "install", "--local")
     world.write({**SEED, "A.png": IMAGE, "B.png": IMAGE + b"b"})
     world.round()
@@ -225,6 +271,7 @@ def test_switched_on_and_off(world: World) -> None:
     git(world.clone, "commit", "-m", "Track images")
     git(world.clone, "push", "origin", "HEAD:main")
     assert world.round() == []
+    assert vault_lines(caplog) == []
     assert len(world.commits()) == len(commits) + 1
     world.write({"A.png": OTHER})
     assert world.round() == []

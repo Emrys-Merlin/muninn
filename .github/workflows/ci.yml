@@ -20,8 +20,12 @@ jobs:
         run: uv sync --locked
       - name: Lint, format, types
         run: uv run prek run --all-files --show-diff-on-failure
+      - name: Install the shells that the docs' snippets are checked with
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fish zsh
       - name: Tests
         run: uv run pytest
+        env:
+          REQUIRE_SHELLS: "1"
 
   docs:
     runs-on: ubuntu-latest

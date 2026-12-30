@@ -1,6 +1,7 @@
 """Moving the content of large files between the vault and the server of Git LFS."""
 
 import hashlib
+import logging
 import os
 import re
 import shutil
@@ -10,6 +11,8 @@ from pathlib import Path
 from muninn.atomic import atomic_write
 from muninn.git.lfs import Pointer
 from muninn.git.repo import GitError, Repo
+
+log = logging.getLogger(__name__)
 
 _CHUNK = 256 << 20
 """Bytes to download at once, so that the state folder never holds all files of the vault."""
@@ -52,6 +55,9 @@ class LfsStore:
                 waiting.append(path)
             else:
                 path.unlink()  # Left by a killed process.
+        if waiting:
+            files = "1 file" if len(waiting) == 1 else f"{len(waiting)} files"
+            log.info("uploading %s to Git LFS; this can take a few minutes", files)
         for start in range(0, len(waiting), _BATCH):
             batch = waiting[start : start + _BATCH]
             for path in batch:

@@ -78,25 +78,33 @@ connection. Try the push once; only if GitHub refuses it, hand the change over a
 procedure is in the "Environment" section of
 [`CLAUDE.md`](https://github.com/Emrys-Merlin/muninn/blob/main/CLAUDE.md#environment); in commands:
 
-```sh
-# 1. The workflow change as its own commit(s), nothing else in them
-git add .github/workflows/
-git commit -m "CI: …"
+1. Commit the workflow change on its own, with nothing else in it:
 
-# 2. Export it to a patch file
-git format-patch -1 HEAD -o /tmp/    # -N for the last N commits
+    ```sh
+    git add .github/workflows/
+    git commit -m "CI: …"
+    ```
 
-# 3. Drop the commit(s) before pushing the rest
-git reset --hard HEAD~1
-git push -u origin <branch>
-```
+2. Export it to a patch file. For the last N commits, use `-N` instead of `-1`:
+
+    ```sh
+    git format-patch -1 HEAD -o /tmp/
+    ```
+
+3. Drop the commit, or as many as you exported, before pushing the rest:
+
+    ```sh
+    git reset --hard HEAD~1
+    git push -u origin HEAD
+    ```
 
 Send the `.patch` file in the session and paste it into the PR description, so it survives the
-container, and say in the PR that it needs the patch. The maintainer applies it to the PR branch locally:
+container, and say in the PR that it needs the patch. The maintainer applies it to the PR branch
+(here `claude/example`) locally:
 
 ```sh
-git switch <branch>
-git am < 0001-CI-….patch
+git switch claude/example
+git am 0001-CI-example.patch
 git push
 ```
 

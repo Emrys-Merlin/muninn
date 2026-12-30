@@ -11,9 +11,10 @@ from muninn.clock import Clock
 from muninn.config import Config
 from muninn.git.apply import Applier
 from muninn.git.branches import ConflictBranches
+from muninn.git.lfs import write_pointer
 from muninn.git.lfs_store import LfsStore
 from muninn.git.merge import ConflictNames, Merger
-from muninn.git.repo import BASE, GitError, Repo, Stopped, Tree
+from muninn.git.repo import BASE, GitError, Repo, Stopped, Tree, blob_id
 from muninn.git.scope import Scope, show
 from muninn.git.snapshot import Snapshot, Snapshots, deletions
 from muninn.git.vault import Vault, VaultBusy
@@ -317,7 +318,9 @@ class GitSync:
         tree = self.repo.tree(merged)
         changed = self.scope.select(p for p, _ in snapshot.tree.items() ^ tree.items())
         added, deleted = changed - snapshot.tree.keys(), changed - tree.keys()
-        self._note("vault", added=added, changed=changed - added - deleted, deleted=deleted)
+        changed -= added | deleted
+        changed -= self._same_content(snapshot.tree, tree, changed)
+        self._note("vault", added=added, changed=changed, deleted=deleted)
         if self._dry:
             return self._conflicts(snapshot.scan.names | added, merged)
         applied = self._applier.apply(snapshot, tree, merged)
@@ -326,6 +329,20 @@ class GitSync:
             # and undo it on the remote. Until then the base is the snapshot.
             self.repo.update_ref(BASE, merged)
         return applied.problems() + self._conflicts(applied.names, merged)
+
+    def _same_content(self, old: Tree, new: Tree, paths: set[str]) -> set[str]:
+        """Those of `paths` that differ only in being a pointer of Git LFS or the file itself."""
+        pointers = self.repo.pointers(tree[path].oid for tree in (old, new) for path in paths)
+        same = set()
+        with self.repo.blobs() as read:
+            for path in paths:
+                ids = {old[path].oid, new[path].oid}
+                files = ids - pointers.keys()
+                if len(ids) == 2 and len(files) == 1:
+                    file = files.pop()
+                    if ids == {file, blob_id(write_pointer(read(file)))}:
+                        same.add(path)
+        return same
 
     def _conflicts(self, names: set[str], merged: str) -> list[str]:
         """Open conflicts of both kinds, whichever the config asks for now."""
