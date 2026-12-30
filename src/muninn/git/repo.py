@@ -327,6 +327,18 @@ class Repo:
             conflicts.setdefault(os.fsdecode(path), {})[int(stage)] = Entry(mode, oid)
         return tree.decode(), conflicts
 
+    def versions(self, since: str, until: str, paths: Iterable[str]) -> dict[str, set[str | None]]:
+        """The IDs that files got in the commits of `until` that `since` lacks; None if deleted."""
+        options = ("--format=", "--raw", "--no-abbrev", "--no-renames", "-z", "-m")
+        paths = [f":(literal){path}" for path in paths]
+        log = self._git("log", *options, f"{since}..{until}", "--", *paths).out
+        fields = [field for field in log.split(b"\0") if field]
+        found: dict[str, set[str | None]] = {}
+        for meta, path in zip(fields[::2], fields[1::2], strict=False):
+            oid = meta.decode().split()[3]
+            found.setdefault(os.fsdecode(path), set()).add(oid if oid.strip("0") else None)
+        return found
+
     def renames(self, old: str, new: str) -> dict[str, str]:
         """The files renamed between two commits: the old name by the new one."""
         options = ("-r", "-z", "-M", "--name-status", "--diff-filter=R")

@@ -19,6 +19,14 @@ twice, once through each bridge and at different times. Each bridge then sees th
 new change, and an older version can arrive after a newer one and look like an edit. That
 makes needless conflicts and can bring back text you deleted.
 
+That the Git plugin is off reaches the repository too, through the list of active plugins. If a device
+that has only Git still needs it, exempt it, so that each side keeps its own state:
+
+```toml
+[git]
+exempt_plugins = ["obsidian-git"]
+```
+
 Let that tool push its last commit before you stop it, and note the commit.
 
 ## Machines that keep using Git

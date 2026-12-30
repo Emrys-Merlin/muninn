@@ -63,6 +63,8 @@ class Vault:
             if path not in skipped:
                 raise RetryableFailure(f"cannot read {path or self.path}: {error.strerror}")
         self._find_settings(found)
+        if self._scope.with_plugins:
+            self._find_plugins(found)
         scan.names = set(found)
         ignored = self._scope.ignored(found)
         for path, info in found.items():
@@ -128,10 +130,50 @@ class Vault:
                     found[path] = info
                     break
 
+    def _find_plugins(self, found: dict[str, os.stat_result]) -> None:
+        path = self._scope.folder
+        try:
+            self._check_folder(path)
+            path = self._scope.plugins
+            info = self._check_folder(path)
+            names = os.listdir(self.path / path)
+        except FileNotFoundError:
+            return
+        except OSError as error:
+            raise RetryableFailure(f"cannot read {path}: {error.strerror}") from None
+        found[path] = info
+        for name in names:
+            folder = f"{path}/{name}"
+            if not name.startswith(".") and is_text(name) and not self._scope.exempt(folder):
+                self._find_plugin(folder, found)
+
+    def _check_folder(self, path: str) -> os.stat_result:
+        info = (self.path / path).lstat()
+        if not stat.S_ISDIR(info.st_mode):
+            # To go on would look as if all plugins had been deleted.
+            raise NeedsPerson(f"{path} is not a folder, which git.plugin_files needs")
+        return info
+
+    def _find_plugin(self, folder: str, found: dict[str, os.stat_result]) -> None:
+        try:
+            info = (self.path / folder).lstat()
+            if stat.S_ISLNK(info.st_mode):
+                # Reported, and so not taken for deleted.
+                found.update(dict.fromkeys(self._scope.plugin_files(folder), info))
+            elif stat.S_ISDIR(info.st_mode):
+                found[folder] = info
+                for file in self._scope.plugin_files(folder):
+                    with suppress(FileNotFoundError):
+                        found[file] = (self.path / file).lstat()
+        except FileNotFoundError:
+            raise VaultBusy(folder) from None
+        except OSError as error:
+            raise RetryableFailure(f"cannot read {folder}: {error.strerror}") from None
+
     def _add(self, scan: Scan, path: str, info: os.stat_result) -> None:
         # Not the modification time, which a sync tool may set to that of the original.
         scan.changed = max(scan.changed, datetime.fromtimestamp(info.st_ctime, UTC))
-        if stat.S_ISDIR(info.st_mode) and path not in self._scope.settings:
+        if stat.S_ISDIR(info.st_mode) and not self._scope.is_setting(path):
             scan.folders[nfc(path)] = path
         elif not is_text(path):
             scan.left_out[path] = "its name is not valid UTF-8"

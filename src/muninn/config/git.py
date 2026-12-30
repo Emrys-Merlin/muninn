@@ -41,6 +41,9 @@ class GitSettings(Section):
         "core-plugins.json",
         "community-plugins.json",
     )
+    plugin_files: bool = False
+    plugin_data: tuple[str, ...] = ()
+    exempt_plugins: tuple[str, ...] = ()
 
     def validate(self) -> None:
         if self.remote is not None:
@@ -65,6 +68,16 @@ class GitSettings(Section):
             path = PurePosixPath(name)
             if not path.parts or path.is_absolute() or ".." in path.parts:
                 raise ConfigError("git.settings_files: must be paths inside the settings folder")
+        self._validate_plugins()
+
+    def _validate_plugins(self) -> None:
+        for key in ("plugin_data", "exempt_plugins"):
+            if any(re.search(r"^$|^\.|[/\\\s]", plugin) for plugin in getattr(self, key)):
+                raise ConfigError(f"git.{key}: must be plugin IDs, such as obsidian-git")
+        if self.plugin_data and not self.plugin_files:
+            raise ConfigError("git.plugin_data: needs git.plugin_files = true")
+        if both := set(self.plugin_data) & set(self.exempt_plugins):
+            raise ConfigError(f"git.plugin_data: {min(both)} is also in git.exempt_plugins")
 
     def _validate_conflicts(self) -> None:
         _check_conflict_name(self.conflict_copy_name)

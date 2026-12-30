@@ -70,6 +70,13 @@ def test_values_are_read_and_frozen(tmp_path) -> None:
         ("[git]\nconflict_branch_prefix = 'a.lock/'", "git.conflict_branch_prefix"),
         ("[git]\nconflict_branch_prefix = 'ma'", "git.conflict_branch_prefix"),
         ("[git]\nsettings_files = ['../x.json']", "git.settings_files"),
+        ("[git]\nexempt_plugins = ['a/b']", "git.exempt_plugins"),
+        ("[git]\nplugin_files = true\nplugin_data = ['']", "git.plugin_data"),
+        ("[git]\nplugin_data = ['a']", "git.plugin_data: needs git.plugin_files"),
+        (
+            "[git]\nplugin_files = true\nplugin_data = ['a']\nexempt_plugins = ['a']",
+            "git.plugin_data: a is also in git.exempt_plugins",
+        ),
         ("[vault]\npath = 'relative'", "vault.path"),
         ("[vault]\nsettings_folder = 'a/b'", "vault.settings_folder"),
         ("[git", "not valid TOML"),
@@ -182,6 +189,21 @@ def test_check_config_shows_known_hosts(tmp_path, monkeypatch, capsys) -> None:
     file.touch()
     assert main(["check-config"]) == 0
     assert tomllib.loads(capsys.readouterr().out)["git"]["known_hosts"] == str(file)
+
+
+def test_check_config_warns_if_plugins_cannot_arrive(tmp_path, monkeypatch, capsys) -> None:
+    def warns(text: str) -> bool:
+        monkeypatch.setenv(CONFIG_ENV, write(tmp_path, text)[CONFIG_ENV])
+        assert main(["check-config"]) == 0
+        out = capsys.readouterr().out
+        tomllib.loads(out)
+        return "# warning: git.plugin_files is on" in out
+
+    on = "[git]\nplugin_files = true\n"
+    assert warns(on)
+    assert not warns("")
+    assert not warns(on + '[sync]\nconfig_categories = ["community-plugin-data"]')
+    assert not warns(on + '[status]\njobs = ["git"]')  # Something else syncs the vault.
 
 
 def test_check_config_exits_1_on_a_bad_config(tmp_path, monkeypatch, capsys) -> None:

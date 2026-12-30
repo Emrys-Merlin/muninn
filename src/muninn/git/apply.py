@@ -10,8 +10,9 @@ from dataclasses import dataclass, field
 from muninn.atomic import atomic_create, atomic_write, sync_folder
 from muninn.git.lfs import Pointer, write_pointer
 from muninn.git.lfs_store import Downloads, LfsStore, Unavailable
+from muninn.git.plugins import NotAPluginList, PluginList
 from muninn.git.repo import GitError, Repo, Tree, blob_id
-from muninn.git.scope import Scope, fold, nfc, parents, respell, show
+from muninn.git.scope import PLUGIN_MANIFEST, Scope, fold, nfc, parents, respell, show
 from muninn.git.snapshot import Snapshot
 from muninn.git.vault import Vault, VaultBusy
 from muninn.runner import RetryableFailure
@@ -63,13 +64,20 @@ class _Changes:
 
 class Applier:
     def __init__(
-        self, repo: Repo, lfs: LfsStore, vault: Vault, scope: Scope, max_size_mib: int
+        self,
+        repo: Repo,
+        lfs: LfsStore,
+        vault: Vault,
+        scope: Scope,
+        plugin_list: PluginList,
+        max_size_mib: int,
     ) -> None:
         self._repo = repo
         self._lfs = lfs
         self._max_size_mib = max_size_mib
         self._vault = vault
         self._scope = scope
+        self._plugin_list = plugin_list
 
     def apply(self, snapshot: Snapshot, merged: Tree, commit: str) -> Applied:
         """Change the vault from `snapshot` to `merged`, the tree of `commit`."""
@@ -90,9 +98,14 @@ class Applier:
             delete(path)
         with self._repo.blobs() as blob:
             read = self._reader(blob, snapshot, changes, pointers, commit)
+            self._hold_back_plugins(snapshot, changes, read, result)
             for path, (old, new) in sorted(changes.replace.items()):
                 self._try(result, path, lambda p=path, o=old, n=new: self._replace(p, o, read(n)))
-            for path, new in sorted(changes.create.items()):
+            # The manifest last: until then, a plugin does not count as installed.
+            for path, new in sorted(
+                changes.create.items(),
+                key=lambda item: (item[0].endswith(f"/{PLUGIN_MANIFEST}"), item[0]),
+            ):
                 if any(name in result.edited or name in result.blocked for name in waiting[path]):
                     result.edited.append(path)
                 elif self._try(result, path, lambda p=path, n=new: self._create(p, read(n))):
@@ -100,10 +113,72 @@ class Applier:
         # Not `first` again: by now, a new file may have the name.
         for path in sorted(changes.delete.keys() - first):
             delete(path)
+        self._apply_plugin_list(snapshot, merged, result)
         if pointers:
             waiting_for = (oid for path, oid in changes.written().items() if path in result.blocked)
             self._lfs.clean(pointers[oid].sha256 for oid in waiting_for if oid in pointers)
         return result
+
+    def _hold_back_plugins(
+        self,
+        snapshot: Snapshot,
+        changes: _Changes,
+        read: Callable[[str], bytes],
+        result: Applied,
+    ) -> None:
+        """Leave a plugin alone if not all of its files can be changed, so that they stay a set."""
+        written = changes.written()
+        plugins: dict[str, list[str]] = {}
+        for path in [*written, *changes.delete]:
+            if folder := self._scope.plugin(path):
+                plugins.setdefault(folder, []).append(path)
+
+        def check(path: str) -> None:
+            if path in written:
+                read(written[path])
+            here = path in snapshot.disk and path in snapshot.tree
+            expected = {snapshot.tree[path].oid if here else None}
+            if path in written or path in changes.delete:
+                expected.add(written.get(path))  # Someone did the same.
+            current = self._current(path)
+            if not any(current is None if oid is None else _is(current, oid) for oid in expected):
+                raise _Edited
+
+        for folder, paths in plugins.items():
+            files = [path for path in self._scope.plugin_files(folder) if self._scope.plugin(path)]
+            # Not a generator: a file with a problem of its own is to be reported.
+            if not all([self._try(result, path, lambda p=path: check(p)) for path in files]):
+                result.edited.extend(
+                    path
+                    for path in paths
+                    if path not in result.edited and path not in result.blocked
+                )
+
+    def _apply_plugin_list(self, snapshot: Snapshot, merged: Tree, result: Applied) -> None:
+        path = self._plugin_list.path
+        if path and snapshot.tree.get(path) != merged.get(path):
+            self._try(result, path, lambda: self._write_plugin_list(path, snapshot, merged))
+
+    def _write_plugin_list(self, path: str, snapshot: Snapshot, merged: Tree) -> None:
+        current, new = self._current(path), None
+        if current != snapshot.plugin_list:
+            raise _Edited
+        if entry := merged.get(path):
+            with self._repo.blobs() as read:
+                new = read(entry.oid)
+        try:
+            data = self._plugin_list.carry(new, current)
+        except NotAPluginList as error:
+            raise _Blocked(str(error)) from None
+        if data == current:
+            return
+        if data is None:
+            assert current is not None
+            self._delete(path, blob_id(current))
+        elif current is None:
+            self._create(path, data)
+        else:
+            self._replace(path, blob_id(current), data)
 
     def _drop_present(
         self, changes: _Changes, pointers: dict[str, Pointer], result: Applied
@@ -165,10 +240,14 @@ class Applier:
         return read
 
     def _changes(self, snapshot: Snapshot, merged: Tree) -> _Changes:
-        old = {path: entry.oid for path, entry in snapshot.tree.items() if entry.regular}
+        old = {
+            path: entry.oid
+            for path, entry in snapshot.tree.items()
+            if entry.regular and path not in snapshot.missing
+        }
         new = {path: entry.oid for path, entry in merged.items() if entry.regular}
         changed = {path for path in old.keys() | new.keys() if old.get(path) != new.get(path)}
-        changed = self._scope.select(changed)
+        changed = self._scope.select(changed) - {self._plugin_list.path}
         # A file whose name the remote only encodes differently stays the same file on disk.
         gone = {path for path in changed if path not in new}
         respelled = {nfc(path): path for path in gone}

@@ -21,7 +21,8 @@ muninn check-config
 ```
 
 Validates the [config](configuration.md) and prints the resolved settings as TOML. For each secret
-it says only whether it is set, and it lists what a job still needs to start. Exits with code 1 on a
+it says only whether it is set, and it lists what a job still needs to start and warns of settings that
+do not work together. Exits with code 1 on a
 bad config; a job that lacks something does not make the config bad.
 
 ## import once
