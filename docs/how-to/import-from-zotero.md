@@ -2,8 +2,8 @@
 
 **How-to guide** — steps for one task you already know you want to do.
 
-How to get a literature note by tagging a paper. It needs PDFs in Zotero storage for figures and
-handwriting; text annotations work without.
+How to get a literature note by tagging a paper. Figures and handwriting need the PDF in Zotero
+storage or on [your WebDAV server](#pdfs-on-a-webdav-server); text annotations work without.
 
 ## Create the API key
 
@@ -42,6 +42,22 @@ libraries = ["user", "group:1234567"]
 
 Leave out `"user"` to watch groups only. Removing the tag after an import removes it for every member
 of the group.
+
+## PDFs on a WebDAV server
+
+If Zotero syncs *My Library*'s files with WebDAV (*Settings, Sync, File Syncing*), set the address
+entered there, without the `zotero` that Zotero appends:
+
+```toml
+webdav_url = "https://dav.example.com/remote.php/dav"
+```
+
+Give the job the login as `MUNINN_WEBDAV_USER` and `MUNINN_WEBDAV_PASSWORD`, or as files named by
+the `_FILE` variants. With the [Quadlet units](../reference/deployment.md), these are the optional
+`muninn-webdav-*` secrets.
+
+With `webdav_url` set, the PDFs of your own library come from that server only. Files of group
+libraries are always in Zotero storage.
 
 ## Daily use
 

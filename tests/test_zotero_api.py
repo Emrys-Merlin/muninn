@@ -114,8 +114,9 @@ def test_missing_key(clock) -> None:
         zotero.item("A")
 
 
-def test_transport_follows_no_redirect() -> None:
+def test_transport_follows_no_redirect(monkeypatch) -> None:
     """The one test with a socket (on localhost): urllib must not carry the key elsewhere."""
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
     seen = []
 
     class Handler(BaseHTTPRequestHandler):

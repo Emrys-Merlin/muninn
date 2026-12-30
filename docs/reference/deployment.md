@@ -50,6 +50,8 @@ A [note template](templates.md) goes into the same folder.
 | `muninn-git-ssh-key` | `muninn-git` | `/run/secrets/muninn-git-ssh-key` | `MUNINN_GIT_SSH_KEY_FILE` | the unit |
 | `muninn-zotero-api-key` | `muninn-import` | `/run/secrets/muninn-zotero-api-key` | `MUNINN_ZOTERO_API_KEY_FILE` | the unit |
 | `muninn-obsidian-token`, optional | `muninn-sync` | `/run/secrets/muninn-obsidian-token` | `OBSIDIAN_AUTH_TOKEN_FILE` | `sync.env`; both lines are commented out |
+| `muninn-webdav-user`, optional | `muninn-import` | `/run/secrets/muninn-webdav-user` | `MUNINN_WEBDAV_USER_FILE` | `import.env`; both lines are commented out |
+| `muninn-webdav-password`, optional | `muninn-import` | `/run/secrets/muninn-webdav-password` | `MUNINN_WEBDAV_PASSWORD_FILE` | `import.env`; both lines are commented out |
 
 `MUNINN_CONFIG` is `/config/config.toml` in every env file. The variables are described in
 [Configuration](configuration.md#environment-variables).
