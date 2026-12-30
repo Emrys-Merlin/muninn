@@ -71,6 +71,9 @@ public (`docs/how-to/develop/publish-docs.md`).
   pages link there. The reference lists only what already works.
 - A PR that changes user-visible behaviour updates the matching docs page in the same PR.
 - Include repo files instead of copying them (`--8<-- "config.example.toml"`).
+- Every shell snippet works in bash, zsh and fish: one `sh` snippet for all three if possible, else
+  content tabs with a `bash` and a `fish` one. No `#` comments and no `<placeholders>` in snippets.
+  `tests/test_docs.py` checks it; details in `docs/how-to/develop/write-docs.md`.
 - Write for any operator, not for one particular deployment. Name tools from a setup only as examples
   next to the general case. Deployment-specific steps belong in the PR description, not in `docs/`.
   No personal details (names, people, the maintainer's own devices, vault or infrastructure) in

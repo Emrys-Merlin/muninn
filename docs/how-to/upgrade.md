@@ -25,7 +25,9 @@ so one run of `podman auto-update` updates them together.
 3. Check that all three run the same version, and the status:
 
     ```sh
-    for job in sync import git; do podman exec muninn-$job muninn --version; done
+    podman exec muninn-sync muninn --version
+    podman exec muninn-import muninn --version
+    podman exec muninn-git muninn --version
     podman exec muninn-git muninn status
     ```
 

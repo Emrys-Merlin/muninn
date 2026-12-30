@@ -269,9 +269,9 @@ def test_only_one_client_runs(make, fake, state, caplog) -> None:
         second.round()
 
 
-def setup(config, state, clock, fake, **kwargs) -> None:
+def setup(config, state, clock, fake, say=lambda _: None, **kwargs) -> None:
     kwargs.setdefault("ask", lambda _: "Example Vault")
-    run_setup(config, client_module.Paths(state), clock, fake.command, say=lambda _: None, **kwargs)
+    run_setup(config, client_module.Paths(state), clock, fake.command, say=say, **kwargs)
 
 
 def test_setup_logs_in_chooses_a_vault_and_applies_the_options(
@@ -299,9 +299,10 @@ def test_setup_stops_the_running_client_first(make, sync_config, state, clock, f
     supervisor.round()
     child = supervisor.child
     assert child is not None
-    results = []
+    results, said = [], []
     clock.on_wait = lambda: results.append((supervisor.round(), child.poll() is not None))
-    setup(sync_config, state, clock, fake)
+    setup(sync_config, state, clock, fake, say=said.append)
+    assert "goes on by itself" in said[-1]
     assert results == [(None, True)]
     assert fake.commands()[-1] == "sync-config"
 

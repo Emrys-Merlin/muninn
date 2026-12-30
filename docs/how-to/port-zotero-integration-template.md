@@ -24,9 +24,10 @@ template. Both look alike, but the variables differ; there is no converter.
 3. Rewrite what is Nunjucks only: `{% persist %}` blocks have no counterpart, as muninn never
    updates a note; the `format` filter for dates becomes `now.strftime(…)`.
 4. Give every property the `yaml` filter.
-5. Check the result, then look at a note without writing it:
+5. Check the result, then look at a note without writing it, with
+   the key of an item instead of `ABCD1234`:
 
     ```sh
     muninn check-config
-    muninn import once <item key> --dry-run
+    muninn import once ABCD1234 --dry-run
     ```

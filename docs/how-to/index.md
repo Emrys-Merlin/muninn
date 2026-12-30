@@ -10,7 +10,8 @@ Steps for one task you already know you want to do. Background is in
   [watch `/status` with an HTTP monitor](watch-status.md),
   [resolve a conflict](resolve-conflict.md),
   [open pull requests for conflicts](open-pull-requests-for-conflicts.md), [fix the Git sync](fix-git-sync.md).
-- **Maintain** — [upgrade](upgrade.md), [roll back a release](roll-back.md),
+- **Maintain** — [move Podman's storage off an encrypted home folder](move-podman-storage.md),
+  [upgrade](upgrade.md), [roll back a release](roll-back.md),
   [back up and restore the state](back-up-state.md),
   [run without one of the jobs](run-without-a-job.md).
 - **Import** — [import papers from Zotero](import-from-zotero.md),

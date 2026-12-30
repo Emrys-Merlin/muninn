@@ -12,9 +12,9 @@ keep the backup as safe as a password. The status volume needs no backup.
 
 ```sh
 systemctl --user stop muninn-pod
-for job in sync import git; do
-  podman volume export muninn-$job-state -o muninn-$job-state.tar
-done
+podman volume export muninn-sync-state -o muninn-sync-state.tar
+podman volume export muninn-import-state -o muninn-import-state.tar
+podman volume export muninn-git-state -o muninn-git-state.tar
 systemctl --user start muninn-pod
 ```
 

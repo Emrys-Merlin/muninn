@@ -66,7 +66,9 @@ def run_setup(
         )
         client(*options_args(config))
         atomic_write(paths.setup_done, clock.now().isoformat().encode())
-    say("Done. `muninn sync run` now starts the client.")
+    say(
+        "Done. If `muninn sync run` is running already, it goes on by itself. If not, start it now."
+    )
 
 
 def _wait_for_client(paths: Paths, clock: Clock, say: Callable[[str], None]) -> None:

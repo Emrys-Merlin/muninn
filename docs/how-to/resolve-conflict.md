@@ -56,7 +56,11 @@ The remote's version stays in the history of the synced branch either way.
 ```sh
 git pull
 git merge origin/muninn/conflict/2026-01-31T12-00-00
-# edit the files that Git names
+```
+
+Edit the files that Git names, then:
+
+```sh
 git add --all
 git commit
 git push

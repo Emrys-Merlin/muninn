@@ -7,9 +7,11 @@ How to add or change a page on this site so it fits the rest.
 ## Build and preview locally
 
 ```sh
-uv run --group docs zensical serve    # live preview on http://localhost:8000
-uv run --group docs zensical build --strict    # what CI runs; warnings fail
+uv run --group docs zensical serve
+uv run --group docs zensical build --strict
 ```
+
+The first is a live preview on <http://localhost:8000>, the second is what CI runs; warnings fail.
 
 The site source is `docs/`, its configuration and navigation are in `mkdocs.yml`. A new page
 must be added to `nav` there. Publishing the built site is a separate switch:
@@ -45,6 +47,34 @@ quadrant line (copy it from a page in the same folder).
   upstream docs where needed.
 - **Any operator, not one deployment.** Name tools from a particular setup only as examples next to
   the general case. Setup-specific steps belong in the PR description.
+
+## Shell snippets
+
+Every snippet works when pasted into bash, zsh and fish. `tests/test_docs.py` checks the syntax with
+each of these shells.
+
+- **One snippet for all three, if possible**, marked `sh`. Write a short loop out, and use a program
+  instead of a shell feature: `systemd-ask-password` instead of `read -s`, for example. Loops, `if`,
+  heredocs and setting variables differ in fish.
+- **No `#` comments.** An interactive zsh takes them for arguments. Say it in the text instead.
+- **No placeholders in angle brackets.** Every shell takes `<branch>` for a redirection. Use an
+  invented value and say what to replace.
+- **Content tabs where one snippet is not enough.** Mark the snippets `bash` (for bash and zsh) and
+  `fish`, and use exactly these titles, so that a reader's choice applies to all pages:
+
+````md
+=== "bash / zsh"
+
+    ```bash
+    export MUNINN_CONFIG=config.toml
+    ```
+
+=== "fish"
+
+    ```fish
+    set -x MUNINN_CONFIG config.toml
+    ```
+````
 
 ## Diagrams
 

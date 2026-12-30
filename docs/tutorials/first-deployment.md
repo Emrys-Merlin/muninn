@@ -15,6 +15,9 @@ seen a note travel both ways, we switch to the real ones. What each unit contain
 ## What we need
 
 - A Linux server with systemd, git and rootless [Podman](https://podman.io) 5.4 or newer.
+- Podman's storage on a filesystem that supports overlay mounts. By default it is in your home folder,
+  and an encrypted home folder (ecryptfs) or one on NFS does not support them. If you have one,
+  [move the storage](../how-to/move-podman-storage.md) before you start.
 - An Obsidian account with a Sync subscription, and a new remote vault called `muninn-test` with one
   note in it, `Welcome.md`, synced from Obsidian on a computer or phone.
 - A new, **empty** Git repository, without a README, and a computer that can clone it.
@@ -22,6 +25,15 @@ seen a note travel both ways, we switch to the real ones. What each unit contain
   make an item just for this.
 
 Run all commands on the server, as the user who will own the containers.
+
+Check the version of Podman:
+
+```sh
+podman --version
+```
+
+It must be at least 5.4. An older version skips the units it does not understand, and step 4 then
+fails with `Unit muninn-pod.service not found`.
 
 ## 1. Get the files
 
@@ -31,7 +43,9 @@ cd muninn
 mkdir -p ~/.config/muninn ~/.config/containers/systemd/muninn
 cp deploy/quadlet/*.pod deploy/quadlet/*.container deploy/quadlet/*.volume \
   ~/.config/containers/systemd/muninn/
-for job in sync import git; do cp deploy/quadlet/$job.env.example ~/.config/muninn/$job.env; done
+cp deploy/quadlet/sync.env.example ~/.config/muninn/sync.env
+cp deploy/quadlet/import.env.example ~/.config/muninn/import.env
+cp deploy/quadlet/git.env.example ~/.config/muninn/git.env
 cp config.example.toml ~/.config/muninn/config.toml
 ```
 
@@ -68,7 +82,7 @@ because it lies next to `config.toml`.
 leaving it in the shell history:
 
 ```sh
-read -rs key && printf %s "$key" | podman secret create muninn-zotero-api-key - ; unset key
+systemd-ask-password -n "Zotero API key:" | podman secret create muninn-zotero-api-key -
 ```
 
 `podman secret ls` now lists `muninn-git-ssh-key` and `muninn-zotero-api-key`.
@@ -90,7 +104,8 @@ podman ps
 
 shows `muninn-sync`, `muninn-import` and `muninn-git` (and the pod's infra container) as running and,
 after half a minute or so, `healthy`. If one is missing, `journalctl --user -u muninn-git` (or the
-unit of that job) says why.
+unit of that job) says why. If the pod itself does not start and its log says `creating overlay failed`,
+[move Podman's storage](../how-to/move-podman-storage.md).
 
 ```sh
 podman exec muninn-git muninn status
@@ -112,7 +127,8 @@ podman exec -it muninn-sync muninn sync setup
 
 Answer the questions as described in
 [Set up Obsidian Sync](../how-to/set-up-obsidian-sync.md#log-in-and-choose-the-vault) and pick
-`muninn-test`. About a minute later the `sync` reason is gone from the status, and
+`muninn-test`. There is nothing to start afterwards: `muninn sync run` is what the container runs
+already, and it goes on by itself. About a minute later the `sync` reason is gone from the status, and
 
 ```sh
 podman exec muninn-sync ls /vault

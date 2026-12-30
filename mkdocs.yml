@@ -15,6 +15,7 @@ theme:
   features:
     - content.action.edit
     - content.code.copy
+    - content.tabs.link
     - navigation.footer
     - navigation.indexes
     - navigation.instant
@@ -84,6 +85,7 @@ nav:
       - Resolve a conflict: how-to/resolve-conflict.md
       - Open pull requests for conflicts: how-to/open-pull-requests-for-conflicts.md
       - Fix the Git sync: how-to/fix-git-sync.md
+      - Move Podman's storage: how-to/move-podman-storage.md
       - Upgrade: how-to/upgrade.md
       - Roll back a release: how-to/roll-back.md
       - Back up and restore the state: how-to/back-up-state.md
