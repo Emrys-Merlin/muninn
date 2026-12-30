@@ -99,7 +99,7 @@ client that exits is restarted after `sync.interval` seconds, doubling each time
 muninn git adopt [--base COMMIT | --keep-all] [--dry-run] [--allow-deletions N]
 ```
 
-Connects the vault to the repository. It is needed once, before `git once`; a second
+Connects the vault to the repository. It is needed once, before `git once` and `git run`; a second
 time it is refused. How to choose is explained in
 [Connect an existing repository](../how-to/connect-existing-repository.md).
 
@@ -131,6 +131,23 @@ minute at most if another muninn process is working.
 
 Prints open problems, such as conflict copies or files that are too large. Exits with code 0 if the round worked, even
 with open problems, and 1 if it failed or a guard stopped it.
+
+## git run
+
+```text
+muninn git run
+```
+
+Runs a round like that of `git once` every [`interval`](configuration.md#git) seconds until it gets
+SIGTERM or SIGINT, and serves [`/health` and `/status`](monitoring.md). A round in which the vault is
+not quiet is skipped. After a failure the pause grows as described in [Monitoring](monitoring.md#status).
+
+If the vault is not connected yet, is missing or a guard stops a round, it keeps running, reports that
+in `/status` and tries again every `interval` seconds. `git adopt` and `git once` can be run in the same
+container meanwhile; only one process works at a time.
+
+On SIGTERM a fetch or push under way is cut off; otherwise the round is finished. Exits with code 0,
+or 1 on a bad config.
 
 ## Exit codes
 

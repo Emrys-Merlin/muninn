@@ -22,6 +22,8 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     once = commands.add_parser("once", help="sync once and exit")
     _add_round_options(once)
     once.set_defaults(run=lambda args: run_once(args, SystemClock()))
+    service = commands.add_parser("run", help="sync until stopped")
+    service.set_defaults(run=lambda _args: run_service(SystemClock()))
     adopt = commands.add_parser(
         "adopt",
         help="connect the vault to the repository for the first time",
@@ -73,6 +75,14 @@ def run_once(args: argparse.Namespace, clock: Clock) -> int:
             return _fail(config, error)
         return 0
     return _record(config, clock, sync, lambda: sync.round(args.allow_deletions))
+
+
+def run_service(clock: Clock) -> int:
+    config = _load()
+    # The same clock for both: stopping it also ends a fetch or push that is under way.
+    sync = GitSync(config, clock)
+    JobRunner("git", config, clock).run(sync.round, config.git.interval)
+    return 0
 
 
 def run_adopt(args: argparse.Namespace, clock: Clock) -> int:

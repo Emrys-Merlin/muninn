@@ -41,4 +41,6 @@ If the repository already has content, follow the steps up to the key and the co
 
 If the command reports files that are too large, either move them out of the vault or ignore them.
 
-From now on [`muninn git once`](../reference/cli.md#git-once) syncs both ways.
+From now on [`muninn git once`](../reference/cli.md#git-once) syncs both ways. Run
+[`muninn git run`](../reference/cli.md#git-run) as a service to do so continuously. You can also start
+the service first and run `muninn git adopt` in its container; it goes on by itself afterwards.

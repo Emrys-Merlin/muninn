@@ -150,7 +150,12 @@ class GitSync:
     def _finish(self, snapshot: Snapshot, merged: str) -> list[str]:
         problems = snapshot.problems() + self._apply(snapshot, merged)
         if not self._dry:
-            self.repo.tidy()
+            try:
+                self.repo.tidy()
+            except GitError, Stopped:
+                log.warning(
+                    "packing the Git data did not finish; trying again later", exc_info=True
+                )
         return problems
 
     def _adopt(self, base: str | None, keep_all: bool, limit: int) -> Sequence[str] | None:
