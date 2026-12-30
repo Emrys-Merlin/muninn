@@ -3,6 +3,7 @@
 import json
 
 from muninn.importer.api import FileUnavailable
+from muninn.runner import NeedsPerson
 
 
 class FakeZotero:
@@ -12,6 +13,7 @@ class FakeZotero:
         self.version = 0
         self.files: dict[str, bytes] = {}
         self.downloads: list[str] = []
+        self.writable = True
 
     def add(self, key: str, itemType: str, parent: str | None = None, **data: object) -> dict:
         self.version += 1
@@ -78,3 +80,26 @@ class FakeZotero:
         if len(self.files[key]) > limit:
             raise FileUnavailable("the PDF is larger than import.max_pdf_size_mib")
         return self.files[key]
+
+    def check_write(self) -> None:
+        if not self.writable:
+            raise NeedsPerson("the Zotero API key has no write access to the library")
+
+    def tagged(self, tag: str) -> list[dict]:
+        return [
+            o
+            for o in self.items.values()
+            if any(t["tag"].lower() == tag.lower() for t in o["data"]["tags"])
+        ]
+
+    def update_tags(self, key: str, tags: list[dict], version: int) -> bool:
+        if self.items[key]["version"] != version:
+            return False
+        self.change(key, tags=tags)
+        return True
+
+    def change(self, key: str, **data: object) -> None:
+        """Edit an item, as a Zotero app would."""
+        self.version += 1
+        old = self.items[key]
+        self.items[key] = {**old, "version": self.version, "data": {**old["data"], **data}}

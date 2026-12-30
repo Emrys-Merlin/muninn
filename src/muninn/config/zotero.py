@@ -19,6 +19,8 @@ class ImportSettings(Section):
     template: str | None = None
     image_folder: str = "Assets/zotero"
     max_pdf_size_mib: int = 100
+    tag: str = "to-obsidian"
+    interval: int = 60
 
     def validate(self) -> None:
         _check_vault_folder("import.folder", self.folder)
@@ -31,6 +33,10 @@ class ImportSettings(Section):
             raise ConfigError("import.image_folder: must not contain [ ] | # ^ (Obsidian links)")
         if self.max_pdf_size_mib < 1:
             raise ConfigError("import.max_pdf_size_mib: must be at least 1")
+        if not self.tag.strip() or self.tag != self.tag.strip() or "||" in self.tag:
+            raise ConfigError("import.tag: must be one tag, without spaces around it or ||")
+        if self.interval < 1:
+            raise ConfigError("import.interval: must be at least 1")
 
     def missing(self, secrets: Mapping[str, Secret]) -> list[str]:
         return [] if API_KEY in secrets else [f"{API_KEY} is not set"]

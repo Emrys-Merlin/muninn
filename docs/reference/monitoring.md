@@ -4,7 +4,7 @@
 
 Every running job serves both endpoints on its own port (`sync_port`, `import_port`, `git_port` in
 [`[status]`](configuration.md#status)), on all interfaces, without authentication. So far `sync run`
-serves them; the other jobs get theirs with their commands. Why there are two is explained in
+and `import run` serve them. Why there are two is explained in
 [Architecture](../explanation/architecture.md#monitoring).
 
 Paths other than these two answer 404.

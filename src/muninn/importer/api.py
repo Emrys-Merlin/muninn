@@ -42,6 +42,15 @@ class Zotero(Protocol):
     def download(self, key: str, limit: int) -> bytes:
         """The file of an attachment, at most `limit` bytes. Raises `FileUnavailable`."""
 
+    def check_write(self) -> None:
+        """Raise `NeedsPerson` unless items can be changed."""
+
+    def tagged(self, tag: str) -> list[dict]:
+        """All items with the tag, attachments and annotations included."""
+
+    def update_tags(self, key: str, tags: list[dict], version: int) -> bool:
+        """Replace the item's tags. False if the item is newer than `version`."""
+
 
 class Response(NamedTuple):
     status: int
@@ -110,6 +119,7 @@ class HttpZotero:
         self._transport = transport
         self._base = base
         self._user: int | None = None
+        self._writable = False
         self._not_before: datetime | None = None
 
     def item(self, key: str) -> dict | None:
@@ -120,6 +130,35 @@ class HttpZotero:
 
     def children(self, key: str) -> list[dict]:
         return self._list(f"items/{quote(key, safe='')}/children", {})
+
+    def check_write(self) -> None:
+        if self._writable:
+            return
+        # Asked again every time until it is granted, so a changed key takes effect.
+        access = self._key_info().get("access", {}).get("user", {})
+        if not access.get("write"):
+            raise NeedsPerson("the Zotero API key has no write access to the library")
+        self._writable = True
+
+    def tagged(self, tag: str) -> list[dict]:
+        # A leading minus would search for items without the tag.
+        return self._list("items", {"tag": f"\\{tag}" if tag.startswith("-") else tag})
+
+    def update_tags(self, key: str, tags: list[dict], version: int) -> bool:
+        response = self._request(
+            "PATCH",
+            f"{self._library()}/items/{quote(key, safe='')}",
+            body=json.dumps({"tags": tags}).encode(),
+            headers={
+                "Content-Type": "application/json",
+                "If-Unmodified-Since-Version": str(version),
+            },
+        )
+        if response.status == 412:
+            return False
+        if response.status != 404:  # deleted meanwhile: no tag left to remove
+            self._expect(response, 204)
+        return True
 
     def download(self, key: str, limit: int) -> bytes:
         path = f"{self._library()}/items/{quote(key, safe='')}/file"
@@ -224,7 +263,7 @@ class HttpZotero:
             return
         if status in (401, 403):
             raise NeedsPerson(f"Zotero rejected the API key ({status}); check its permissions")
-        if status == 429 or status >= 500:
+        if status in (409, 429) or status >= 500:  # 409: the library is locked
             raise RetryableFailure(f"Zotero answered {status}")
         raise ZoteroError(f"Zotero answered {status}")
 

@@ -34,6 +34,25 @@ Writes the [literature note](templates.md) of one item of the personal Zotero li
 key's owner. The note is created, never replaced. With `--dry-run` it is printed with its path and
 nothing is written, and no PDF is downloaded. Exits with code 1, saying why, if the item cannot be imported.
 
+## import run
+
+```text
+muninn import run
+```
+
+Every `import.interval` seconds, writes a note for each item of the library that has the tag
+`import.tag` and then removes that tag. Runs until SIGTERM or SIGINT and serves
+[`/health` and `/status`](monitoring.md) on `status.import_port`. Exits with code 1 at start on a bad
+config or template; everything else is reported by `/status` while it keeps running.
+
+- An item is imported once it, its PDFs and their annotations did not change for one interval.
+- A tag on an attachment, child note or annotation counts for the item it belongs to. The tag is
+  matched exactly, upper and lower case included.
+- A tag added again after an import gives another note.
+- An item that cannot be imported keeps the tag and is listed in `/status` with title and reason,
+  also while it waits for the next attempt.
+- The trigger tag is left out of the note's `tags`.
+
 ## health
 
 ```text
