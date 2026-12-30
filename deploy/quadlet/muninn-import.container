@@ -1,0 +1,36 @@
+[Unit]
+Description=muninn: Zotero import
+
+[Container]
+ContainerName=muninn-import
+Pod=muninn.pod
+Image=ghcr.io/emrys-merlin/muninn:0
+AutoUpdate=registry
+Exec=import run
+
+Volume=%h/.config/muninn:/config:ro,z
+Volume=muninn-vault.volume:/vault:z
+Volume=muninn-status.volume:/status:z
+Volume=muninn-import-state.volume:/state:Z
+EnvironmentFile=%h/.config/muninn/import.env
+Secret=muninn-zotero-api-key,type=mount,uid=1000,gid=1000,mode=0400
+Environment=MUNINN_ZOTERO_API_KEY_FILE=/run/secrets/muninn-zotero-api-key
+
+# The unit counts as started once the job is healthy, so that `podman auto-update` rolls back a
+# release that does not get there. A job that waits for you (no login, not adopted) is healthy.
+HealthCmd=muninn health import
+HealthInterval=30s
+HealthTimeout=30s
+HealthRetries=3
+HealthStartPeriod=2m
+HealthOnFailure=kill
+Notify=healthy
+# Seconds a round gets to finish before the container is killed.
+StopTimeout=120
+
+[Service]
+Restart=always
+RestartSec=10
+# The first start includes pulling the image.
+TimeoutStartSec=900
+TimeoutStopSec=150

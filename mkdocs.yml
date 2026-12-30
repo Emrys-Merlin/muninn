@@ -74,6 +74,7 @@ nav:
   - Home: index.md
   - Tutorials:
       - tutorials/index.md
+      - Deploy muninn: tutorials/first-deployment.md
   - How-to guides:
       - how-to/index.md
       - Set up Obsidian Sync: how-to/set-up-obsidian-sync.md
@@ -82,6 +83,10 @@ nav:
       - Watch the status: how-to/watch-status.md
       - Resolve a conflict: how-to/resolve-conflict.md
       - Fix the Git sync: how-to/fix-git-sync.md
+      - Upgrade: how-to/upgrade.md
+      - Roll back a release: how-to/roll-back.md
+      - Back up and restore the state: how-to/back-up-state.md
+      - Run without one of the jobs: how-to/run-without-a-job.md
       - Import papers from Zotero: how-to/import-from-zotero.md
       - Port a Zotero Integration template: how-to/port-zotero-integration-template.md
       - Develop:
@@ -95,6 +100,7 @@ nav:
       - Configuration: reference/configuration.md
       - Note templates: reference/templates.md
       - Monitoring: reference/monitoring.md
+      - Deployment units: reference/deployment.md
   - Explanation:
       - explanation/index.md
       - Architecture: explanation/architecture.md

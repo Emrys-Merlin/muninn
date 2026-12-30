@@ -3,10 +3,10 @@
 muninn looks after an Obsidian vault on a server, without a desktop app. It syncs the vault with a
 Git remote in both directions, and it turns papers tagged in Zotero into literature notes.
 
-!!! warning "Not usable yet"
+!!! warning "Not live yet"
 
-    muninn has just been started. The pages under Explanation describe the design that the issues
-    build towards; the reference only lists what already works.
+    muninn has not yet been tried against real accounts and a running deployment. Start
+    [with a test vault and a test repository](tutorials/first-deployment.md), and keep a backup.
 
 ```mermaid
 flowchart LR
@@ -25,7 +25,7 @@ flowchart LR
 
 - **Learn** — [Tutorials](tutorials/index.md)
 
-    Set muninn up from scratch.
+    [Deploy muninn](tutorials/first-deployment.md) on a server.
 
 - **Do** — [How-to guides](how-to/index.md)
 

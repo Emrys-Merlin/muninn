@@ -11,6 +11,9 @@ Obsidian's servers.
 
 ## Start the container
 
+With the [deployment units](../tutorials/first-deployment.md) the container is already there: go on
+with [Log in and choose the vault](#log-in-and-choose-the-vault). To run it by hand:
+
 1. In the config, check [`[sync]`](../reference/configuration.md#sync). List `sync` in
    `status.jobs`.
 2. Give the container its own folders for the vault, the state and the status, writable by user

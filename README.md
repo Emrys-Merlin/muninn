@@ -12,8 +12,12 @@ muninn looks after an [Obsidian](https://obsidian.md) vault on a server, without
 It is one container image with one command per job, so each job runs in its own container with only
 the secrets it needs. Any job can be left out.
 
-> **Status:** just started. The Git sync works; the rest is on its way. The plan is the
+> **Status:** not live yet. All three jobs and the units to deploy them with Podman exist, but they
+> have not been tried against real accounts and a running deployment. The plan is the
 > [MVP milestone](https://github.com/Emrys-Merlin/muninn/milestone/1).
+
+To install it, follow [Deploy muninn](docs/tutorials/first-deployment.md): first with a test vault
+and a test repository.
 
 ## Documentation
 
