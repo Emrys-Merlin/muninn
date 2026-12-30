@@ -36,7 +36,8 @@ def run_once(args: argparse.Namespace) -> int:
     zotero = client(config, clock)
     try:
         if args.dry_run:
-            note = build_note(config, templates, zotero, clock, read_source(zotero, args.item))
+            source = read_source(zotero, args.item)
+            note = build_note(config, templates, zotero, clock, source, fetch_files=False)
             print(f"would write {note.path}:\n")
             print(note.content.decode("utf-8"), end="")
             return 0

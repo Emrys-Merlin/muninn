@@ -54,6 +54,9 @@ Each annotation:
 | `link` | `zotero://` link that opens this annotation |
 | `tags` | List of its tags |
 | `attachment_key` | Key of the PDF it is in |
+| `image` | Path in the vault of the [image](#images) of an `image` or `ink` annotation, else empty |
+| `missing_image` | Why there is no image although there should be one, else empty |
+| `grouped` | True for handwriting that is in the image of an earlier annotation |
 
 Zotero's separate child notes are not imported.
 
@@ -66,6 +69,18 @@ Besides Jinja's own:
 | `yaml` | A string or list as a YAML value. Use it for every property: titles hold `:` and quotes |
 | `quote` | Every line of a text prefixed with `> ` |
 | `obsidian_tag` | A tag with only the characters Obsidian allows; empty if nothing is left |
+
+## Images
+
+`image` annotations (selected areas) and `ink` annotations (handwriting) are cut out of the PDF,
+which is downloaded from Zotero storage once per import, at 200 dpi (less for very large pages).
+Handwriting is drawn onto the page in its colour and width, with 12 points around it; strokes of a
+page whose surroundings touch become one image. The file is
+`<import.image_folder>/<note name>/<annotation key>.png`, named after the first annotation in it.
+
+There is no image, and `missing_image` says why, if the PDF is a linked file, is not in Zotero
+storage (for instance with WebDAV), is larger than `import.max_pdf_size_mib` or cannot be rendered.
+The note is written all the same.
 
 ## File name and path
 

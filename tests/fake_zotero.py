@@ -2,12 +2,16 @@
 
 import json
 
+from muninn.importer.api import FileUnavailable
+
 
 class FakeZotero:
     def __init__(self) -> None:
         self.items: dict[str, dict] = {}
         self.collections: dict[str, str] = {}
         self.version = 0
+        self.files: dict[str, bytes] = {}
+        self.downloads: list[str] = []
 
     def add(self, key: str, itemType: str, parent: str | None = None, **data: object) -> dict:
         self.version += 1
@@ -66,3 +70,11 @@ class FakeZotero:
         if key not in self.collections:
             return None
         return {"key": key, "version": 1, "data": {"key": key, "name": self.collections[key]}}
+
+    def download(self, key: str, limit: int) -> bytes:
+        self.downloads.append(key)
+        if key not in self.files:
+            raise FileUnavailable("Zotero storage has no file for this PDF")
+        if len(self.files[key]) > limit:
+            raise FileUnavailable("the PDF is larger than import.max_pdf_size_mib")
+        return self.files[key]

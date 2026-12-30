@@ -17,6 +17,8 @@ class ImportSettings(Section):
     folder: str = "Literature Notes"
     name: str = "{{ now.strftime('%Y-%m-%dT%H-%M-%S') }}_{{ citekey }}"
     template: str | None = None
+    image_folder: str = "Assets/zotero"
+    max_pdf_size_mib: int = 100
 
     def validate(self) -> None:
         _check_vault_folder("import.folder", self.folder)
@@ -24,6 +26,11 @@ class ImportSettings(Section):
             raise ConfigError("import.name: must not be empty")
         if self.template is not None and not self.template.strip():
             raise ConfigError("import.template: must not be empty")
+        _check_vault_folder("import.image_folder", self.image_folder)
+        if set("[]|#^") & set(self.image_folder):
+            raise ConfigError("import.image_folder: must not contain [ ] | # ^ (Obsidian links)")
+        if self.max_pdf_size_mib < 1:
+            raise ConfigError("import.max_pdf_size_mib: must be at least 1")
 
     def missing(self, secrets: Mapping[str, Secret]) -> list[str]:
         return [] if API_KEY in secrets else [f"{API_KEY} is not set"]

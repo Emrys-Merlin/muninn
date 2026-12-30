@@ -71,6 +71,8 @@ with its dot, and `{time}` the time of the conflict.
 | `folder` | string | Folder in the vault for new notes; no hidden parts, no `..` |
 | `name` | string | File name of a note without `.md`, a [template](templates.md) |
 | `template` | string | Note [template](templates.md), relative to the config's folder; built-in if unset |
+| `image_folder` | string | Folder in the vault for [images](templates.md#images); no hidden parts, `..` or `[ ] \| # ^` |
+| `max_pdf_size_mib` | integer ≥ 1 | Largest PDF that is downloaded, in MiB |
 
 ## `[state]`
 
