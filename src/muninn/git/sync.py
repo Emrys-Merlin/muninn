@@ -52,6 +52,8 @@ class GitSync:
         self._snapshots = Snapshots(self.repo, self.vault, self.scope, config.git.max_file_size_mib)
         self._applier = Applier(self.repo, self.vault, self.scope)
         self._names = ConflictNames(config.git.conflict_copy_name)
+        self._without_lfs: str | None = None
+        """The last commit found to be free of Git LFS."""
         self._busy_since: datetime | None = None
         self._allow = "run `muninn git once --allow-deletions {}`"
         """How a person lets a large deletion through."""
@@ -140,6 +142,8 @@ class GitSync:
 
     def _sync_from(self, base: str | None, limit: int) -> Sequence[str] | None:
         """A round for a vault known to contain `base`, or nothing that the remote has."""
+        if base:
+            self._refuse_lfs(base)
         snapshot = self._snapshot(self.repo.tree(base) if base else {})
         if snapshot is None:
             return None
@@ -221,7 +225,28 @@ class GitSync:
                 f"the remote has no branch {self._config.git.branch}, but these: {names}; "
                 "check git.branch"
             )
+        if theirs:
+            self._refuse_lfs(theirs)
         return theirs
+
+    def _refuse_lfs(self, commit: str) -> None:
+        """Stop if `commit` keeps files in Git LFS.
+
+        The vault would get the pointers in place of the files, and Git the files in place of the
+        pointers.
+        """
+        if commit == self._without_lfs:
+            return
+        tree = self._in_scope(self.repo.tree(commit))
+        pointers = self.repo.pointers(entry.oid for entry in tree.values())
+        found = self.repo.lfs_paths(commit, tree)
+        found |= {path for path, entry in tree.items() if entry.oid in pointers}
+        if found:
+            raise NeedsPerson(
+                f"the repository keeps {len(found)} files in Git LFS, such as {show(min(found))}; "
+                "muninn does not support that"
+            )
+        self._without_lfs = commit
 
     def _integrate(self, snapshot: Snapshot, ours: str, limit: int, *, union: bool = False) -> str:
         """Merge the remote with the snapshot `ours` and push. Returns the resulting commit.
@@ -230,6 +255,8 @@ class GitSync:
         """
         for _ in range(ATTEMPTS):
             theirs = self.repo.fetch()
+            if theirs:
+                self._refuse_lfs(theirs)
             merged = self._merge(snapshot, ours, theirs, union=union) if theirs else ours
             tree = self.repo.tree(merged)
             self._check_deletions(snapshot.tree, tree, limit, "the remote")

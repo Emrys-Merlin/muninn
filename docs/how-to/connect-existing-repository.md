@@ -7,6 +7,8 @@ Connect a vault and a repository that both already have notes. The repository ke
 Access to the repository is set up as in [Sync the vault with a Git remote](sync-with-git.md), steps 2
 to 6.
 
+The repository must not use Git LFS; muninn stops if it does.
+
 ## Stop other tools first
 
 Stop every other tool that commits from the same vault: the Obsidian Git plugin on a device that also
