@@ -46,6 +46,25 @@ Every value shown is the default; a commented line has no default.
 In `conflict_copy_name`, `{stem}` is the file name without its extension, `{suffix}` the extension
 with its dot, and `{time}` the time of the conflict.
 
+## `[state]`
+
+| Key | Type | Description |
+|---|---|---|
+| `folder` | string | Absolute path; each job uses its own subfolder |
+
+## `[status]`
+
+See [Monitoring](monitoring.md) for what these control.
+
+| Key | Type | Allowed | Description |
+|---|---|---|---|
+| `folder` | string | absolute path | Status files, shared by all jobs |
+| `jobs` | array of strings | `sync`, `import`, `git` | Jobs that `/status` expects |
+| `attempts` | integer | ≥ 1 | Failed attempts in a row before `/status` turns red |
+| `retry_max` | integer | ≥ 1 | Longest pause between retries, in seconds |
+| `round_limit` | integer | ≥ 1 | Seconds after which a round counts as hung |
+| `sync_port`, `import_port`, `git_port` | integer | port numbers that differ | HTTP port of each job |
+
 ## Environment variables
 
 | Variable | Description |

@@ -36,14 +36,14 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 RUN groupadd --system --gid 1000 muninn \
     && useradd --system --uid 1000 --gid muninn --home-dir /app --no-create-home muninn \
-    && mkdir -p /config /state /vault \
-    && chown muninn:muninn /state /vault
+    && mkdir -p /config /state /status /vault \
+    && chown muninn:muninn /state /status /vault
 COPY --from=builder --chown=muninn:muninn /app/.venv /app/.venv
 # /config: the TOML config (read-only mount). /vault: the Obsidian vault. /state: everything else
-# that must survive a restart, never inside the vault.
+# that must survive a restart, never inside the vault. /status: status files, shared by all jobs.
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1
-VOLUME ["/config", "/state", "/vault"]
+VOLUME ["/config", "/state", "/status", "/vault"]
 USER muninn
 WORKDIR /app
 # Last, so a new version only changes the metadata, not the cached layers above.
