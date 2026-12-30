@@ -116,9 +116,8 @@ def test_log_of_a_conversion(world: World, caplog) -> None:
     git(world.clone, "lfs", "install", "--local")
     world.write({**SEED, "A.png": IMAGE, "B.png": IMAGE + b"b"})
     world.round()
-    world.commit(ATTRIBUTES)
-    world.round()
     vault_lines(caplog)
+    world.commit(ATTRIBUTES)
     world.commit({"A.png": IMAGE + b" ", "B.png": OTHER})
     world.commit({"A.png": IMAGE})
     with world.sync.rehearsal() as rehearsal:
@@ -129,7 +128,8 @@ def test_log_of_a_conversion(world: World, caplog) -> None:
     settled(world, {"A.png": IMAGE, "B.png": OTHER})
     world.commit({".gitattributes": "", "B.png": IMAGE})
     git(world.clone, "add", "--renormalize", ".")
-    git(world.clone, "commit", "-m", "Do not track images")
+    # Empty if Git was not sure that A.png is unchanged, and converted it in the commit before.
+    git(world.clone, "commit", "--allow-empty", "-m", "Do not track images")
     git(world.clone, "push", "origin", "HEAD:main")
     assert world.round() == []
     assert vault_lines(caplog) == ["vault: changed B.png"]
