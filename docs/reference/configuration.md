@@ -40,8 +40,8 @@ Options of Obsidian Headless, applied before the client starts. The sync mode is
 | `interval` | integer | ≥ 5 | Seconds between checks of the client, and first pause before a restart |
 | `stable_after` | integer | ≥ 1 | Seconds the client must keep running to count as working |
 
-The default categories are the settings that are in scope for Git, without plugin data. Plugin data
-can contain API keys.
+The default categories are the settings that are in scope for Git by default. The data of plugins can
+contain API keys. For the plugins themselves see [Community plugins](#community-plugins).
 
 ## `[git]`
 
@@ -60,6 +60,9 @@ can contain API keys.
 | `conflict_mode` | string | `copy`, `branch` | What becomes of the remote's version in a [conflict](../explanation/git-sync.md#conflicts): a copy in the vault, or a branch on the remote. The remote must support atomic pushes for `branch` |
 | `conflict_branch_prefix` | string | beginning of a branch name; `branch` must not start with it | The time of the conflict in UTC follows it |
 | `settings_files` | array of strings | inside the settings folder | Settings files that are synced |
+| `plugin_files` | boolean | | Sync the [files of community plugins](#community-plugins) |
+| `plugin_data` | array of strings | plugin IDs; needs `plugin_files` | Plugins whose `data.json` is synced too; it can contain API keys |
+| `exempt_plugins` | array of strings | plugin IDs, none of them in `plugin_data` | Plugins that each side installs and turns on or off for itself |
 
 In `conflict_copy_name`, `{stem}` is the file name without its extension, `{suffix}` the extension
 with its dot, and `{time}` the time of the conflict in UTC, such as `2026-01-31T12-00-00`. An open
@@ -69,6 +72,37 @@ goes for `conflict_branch_prefix`. `conflict_mode` can be changed at any time.
 `ignore` applies to files that are in scope anyway (see
 [Two-way Git sync](../explanation/git-sync.md#what-is-in-scope)); it cannot bring hidden files in.
 If the repository tracks an ignored file, that file stays there as it is.
+
+### Community plugins
+
+With `plugin_files`, these files are in scope for each plugin that is not exempt:
+
+| File | Synced |
+|---|---|
+| `main.js`, `manifest.json`, `styles.css` | yes, as a set |
+| `data.json` | if `plugin_data` names the plugin |
+| anything else in the plugin's folder | no |
+
+!!! warning
+    With `plugin_files` on, whoever can push to the repository can run code on every device that syncs
+    the vault.
+
+A plugin ID is the `id` in the plugin's `manifest.json`, such as `obsidian-git`, and also the name of its
+folder in `.obsidian/plugins/`. `exempt_plugins` works without `plugin_files` too: it then only concerns
+the list of active plugins, `community-plugins.json`.
+
+A plugin that is removed counts as one file for `deletion_limit`. One that is updated does not count.
+
+Obsidian Sync has to carry the plugins as well, which it does with these `sync.config_categories`:
+
+| Category | Files |
+|---|---|
+| `community-plugin` | `community-plugins.json` |
+| `community-plugin-data` | `main.js`, `manifest.json`, `styles.css` **and `data.json`** of every plugin |
+
+So with `community-plugin-data` the settings of all plugins, API keys included, are in the vault folder
+on the server. They still do not reach Git unless `plugin_data` names the plugin.
+[`muninn check-config`](cli.md#check-config) warns if `plugin_files` is on and the category is missing.
 
 ### SSH host keys
 

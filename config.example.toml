@@ -17,7 +17,7 @@ conflict_strategy = "conflict"
 # Attachment types that are synced: image, audio, video, pdf, unsupported (all other files).
 file_types = ["image", "audio", "video", "pdf", "unsupported"]
 # Setting categories that are synced. Also: appearance-data, core-plugin-data,
-# community-plugin-data (plugin data can contain API keys).
+# community-plugin-data (the plugins themselves and their data, which can contain API keys).
 config_categories = ["app", "appearance", "hotkey", "core-plugin", "community-plugin"]
 # Seconds between checks of the client, and the first pause before it is restarted.
 interval = 10
@@ -59,6 +59,13 @@ settings_files = [
     "core-plugins.json",
     "community-plugins.json",
 ]
+# Sync the files of community plugins too: main.js, manifest.json and styles.css of each. With this
+# on, whoever can push to the repository can run code on every device that syncs the vault.
+plugin_files = false
+# IDs of plugins whose settings (data.json) are synced as well. They can contain API keys.
+plugin_data = []
+# IDs of plugins that each side turns on, off and installs for itself, such as ["obsidian-git"].
+exempt_plugins = []
 
 [import]
 # Folder in the vault for new literature notes.

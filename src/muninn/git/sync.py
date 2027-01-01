@@ -14,6 +14,7 @@ from muninn.git.branches import ConflictBranches
 from muninn.git.lfs import write_pointer
 from muninn.git.lfs_store import LfsStore
 from muninn.git.merge import ConflictNames, Merger
+from muninn.git.plugins import NotAPluginList, PluginList, PluginRecord
 from muninn.git.repo import BASE, GitError, Repo, Stopped, Tree, blob_id
 from muninn.git.scope import Scope, show
 from muninn.git.snapshot import Snapshot, Snapshots, deletions
@@ -60,9 +61,11 @@ class GitSync:
         self.scope = Scope(config, self.repo.ignored)
         self.vault = Vault(config.vault.path, self.scope)
         self._lfs = LfsStore(self.repo, dry=dry)
-        size = config.git.max_file_size_mib
-        self._snapshots = Snapshots(self.repo, self._lfs, self.vault, self.scope, size)
-        self._applier = Applier(self.repo, self._lfs, self.vault, self.scope, size)
+        self._plugin_list = PluginList(config)
+        self._record = PluginRecord(config.state.job_folder("git") / "plugins.json", config)
+        parts = (self.repo, self._lfs, self.vault, self.scope, self._plugin_list)
+        self._snapshots = Snapshots(*parts, config.git.max_file_size_mib)
+        self._applier = Applier(*parts, config.git.max_file_size_mib)
         self._branches = ConflictBranches(self.repo, self.scope, config)
         self._names = ConflictNames(config.git.conflict_copy_name)
         self._busy_since: datetime | None = None
@@ -218,6 +221,7 @@ class GitSync:
         if snapshot:
             own = snapshot.disk.keys() - snapshot.left_out.keys()
             snapshot.tree = {path: entry for path, entry in snapshot.tree.items() if path in own}
+            snapshot.missing.clear()
         return snapshot
 
     def _in_scope(self, tree: Tree) -> Tree:
@@ -270,7 +274,9 @@ class GitSync:
             return Merge(ours)
         their_tree = self.repo.tree(theirs)
         merger = Merger(
+            self.repo,
             self.scope,
+            self._plugin_list,
             self._names,
             self._clock.now(),
             snapshot.tree,
@@ -287,7 +293,7 @@ class GitSync:
             if tree == their_tree:
                 return Merge(theirs)
         else:
-            tree = merger.merge(self.repo, ours, theirs)
+            tree = merger.merge(ours, theirs)
         if not merger.aside:
             return Merge(self._commit_merge(merger, tree, parents))
         name = self._branches.name(self._clock.now())
@@ -316,10 +322,13 @@ class GitSync:
     def _apply(self, snapshot: Snapshot, merged: str) -> list[str]:
         """Bring the merge into the vault. Returns the open problems."""
         tree = self.repo.tree(merged)
-        changed = self.scope.select(p for p, _ in snapshot.tree.items() ^ tree.items())
-        added, deleted = changed - snapshot.tree.keys(), changed - tree.keys()
+        old = {p: entry for p, entry in snapshot.tree.items() if p not in snapshot.missing}
+        changed = self.scope.select(p for p, _ in old.items() ^ tree.items())
+        added, deleted = changed - old.keys(), changed - tree.keys()
         changed -= added | deleted
-        changed -= self._same_content(snapshot.tree, tree, changed)
+        changed -= self._same_content(old, tree, changed)
+        same = self._unaffected_list(snapshot, tree)
+        added, changed, deleted = added - same, changed - same, deleted - same
         self._note("vault", added=added, changed=changed, deleted=deleted)
         if self._dry:
             return self._conflicts(snapshot.scan.names | added, merged)
@@ -328,7 +337,35 @@ class GitSync:
             # Too early, and the next round would take what is missing for the vault's own change
             # and undo it on the remote. Until then the base is the snapshot.
             self.repo.update_ref(BASE, merged)
+            self._record.save()
         return applied.problems() + self._conflicts(applied.names, merged)
+
+    def _unaffected_list(self, snapshot: Snapshot, tree: Tree) -> set[str]:
+        """The list of active plugins, if `tree` differs from the vault in exempt ones only."""
+        path = self._plugin_list.path
+        if path is None:
+            return set()
+        with self.repo.blobs() as read:
+            new = read(tree[path].oid) if path in tree else None
+        try:
+            same = self._plugin_list.carry(new, snapshot.plugin_list) == snapshot.plugin_list
+        except NotAPluginList:
+            same = False
+        return {path} if same else set()
+
+    def _name_unlike_plugins(self, base: Tree, new: Tree, is_new: Callable[[str], bool]) -> None:
+        """Log the plugins whose files the settings have just brought in and that differ."""
+        for folder in sorted(
+            {
+                plugin
+                for path in base.keys() | new.keys()
+                if base.get(path) != new.get(path)
+                and is_new(path)
+                and (plugin := self.scope.plugin(path))
+                and any(file in base for file in self.scope.plugin_files(plugin))
+            }
+        ):
+            log.warning("%s differs from the repository; the vault's version stays", show(folder))
 
     def _same_content(self, old: Tree, new: Tree, paths: set[str]) -> set[str]:
         """Those of `paths` that differ only in being a pointer of Git LFS or the file itself."""
@@ -361,7 +398,13 @@ class GitSync:
         age = abs((now - scan.changed).total_seconds())
         if age < self._config.git.quiet_time and not self._dry:
             return self._wait_for_quiet(self._config.git.quiet_time - age)
-        snapshot = self._snapshots.take(base, commit, scan, now)
+        known = Scope(self._record.before(), self.repo.ignored)
+
+        def is_new(path: str) -> bool:
+            return self.scope.is_setting(path) and not known.is_setting(path)
+
+        snapshot = self._snapshots.take(base, commit, scan, now, is_new)
+        self._name_unlike_plugins(base, snapshot.tree, is_new)
         self._busy_since = None
         return snapshot
 

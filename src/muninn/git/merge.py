@@ -5,15 +5,19 @@ Its tree can contain conflict markers and names of its own making, so every conf
 again from the versions of the two sides.
 """
 
+import logging
 import re
 import string
 from collections.abc import Iterable
 from datetime import datetime
 from pathlib import PurePosixPath
 
-from muninn.git.repo import Conflicts, Entry, Repo, Tree
+from muninn.git.plugins import NotAPluginList, PluginList
+from muninn.git.repo import Conflicts, Entry, Repo, Tree, blob_id
 from muninn.git.scope import Scope, fold, parents, show
 from muninn.runner import NeedsPerson
+
+log = logging.getLogger(__name__)
 
 _MAX_NAME = 255
 """Bytes in a file name on common file systems."""
@@ -63,7 +67,9 @@ class Merger:
 
     def __init__(
         self,
+        repo: Repo,
         scope: Scope,
+        plugin_list: PluginList,
         names: ConflictNames,
         now: datetime,
         ours: Tree,
@@ -76,7 +82,9 @@ class Merger:
 
         With `branches`, conflicts between two versions of a file are set aside for a branch.
         """
+        self._repo = repo
         self._scope = scope
+        self._plugin_list = plugin_list
         self._names = names
         self._now = now
         self._ours = ours
@@ -91,8 +99,9 @@ class Merger:
         self.common: str | None = None
         """The common ancestor of the two commits."""
 
-    def merge(self, repo: Repo, ours: str, theirs: str) -> Tree:
+    def merge(self, ours: str, theirs: str) -> Tree:
         """Merge the commits `ours` and `theirs`, whose trees this object has."""
+        repo = self._repo
         common = repo.merge_base(ours, theirs)
         if common is None:
             raise NeedsPerson(
@@ -107,15 +116,17 @@ class Merger:
             tree = {path: entry for path, entry in merged.items() if path not in conflicts}
             for path, versions in conflicts.items():
                 self._settle(tree, path, versions.get(2), versions.get(3))
-            for path in self._scope.settings:
+            for path in filter(self._scope.is_setting, {*tree, *self._ours, *self.theirs}):
                 tree.pop(path, None)
-                self._three_way(tree, path, base, {})
+                if not self._scope.plugin(path):
+                    self._three_way(tree, path, base, {})
         else:
             # Without renames each conflict is about one path, and every case is a simple one.
             tree_id, conflicts = repo.merge_tree(ours, theirs, renames=False)
             merged = repo.tree(tree_id)
             clean = {path: entry for path, entry in merged.items() if path not in conflicts}
             tree = self._by_path(base, clean)
+        self._merge_plugins(tree, base, theirs)
         return self.fit(tree)
 
     def copy_aside(self, tree: Tree, paths: Iterable[str]) -> None:
@@ -126,12 +137,15 @@ class Merger:
     def union(self) -> Tree:
         """Combine trees with no common history: whatever differs is a conflict."""
         self._branches = False  # A branch needs a common ancestor.
-        return self.fit(self._by_path({}, {}))
+        tree = self._by_path({}, {})
+        self._merge_plugins(tree, {}, None)
+        return self.fit(tree)
 
     def fit(self, tree: Tree) -> Tree:
         """Make `tree` fit into a vault that contains `ours`."""
         self._separate_files_from_folders(tree)
         in_scope = sorted(self._scope.select(tree))
+        in_scope = self._one_spelling_per_plugin(tree, in_scope)
         ours = {fold(path) for path in self._ours.keys() & set(in_scope)}
         seen: set[str] = set()
         for path in in_scope:
@@ -155,6 +169,13 @@ class Merger:
         if conflicts.keys() - self._scope.select(conflicts):
             return False
         if self._drops_an_edit(base, merged):
+            return False
+        if any(
+            path in base and not (path in self._ours and path in self.theirs)
+            for path in {*base, *self._ours, *self.theirs}
+            if self._scope.plugin(path)
+        ):
+            # Plugins contain similar files, which Git may take for renamed ones, even for notes.
             return False
         # Versions that neither side has: merges within the merge, or names made up by Git.
         ours = {entry.oid for entry in self._ours.values()}
@@ -189,8 +210,67 @@ class Merger:
         # What is out of scope belongs to the repository.
         tree = {path: entry for path, entry in self.theirs.items() if path not in in_scope}
         for path in sorted(in_scope):
-            self._three_way(tree, path, base, clean)
+            if not self._scope.plugin(path):
+                self._three_way(tree, path, base, clean)
         return tree
+
+    def _merge_plugins(self, tree: Tree, base: Tree, theirs: str | None) -> None:
+        """Take each plugin from one side as a whole. `theirs` is the commit of the remote."""
+        folders = {self._scope.plugin(path) for path in {*self._ours, *self.theirs}} - {None}
+        for folder in sorted(filter(None, folders)):
+            files = [path for path in self._scope.plugin_files(folder) if self._scope.plugin(path)]
+            if ignored := self._scope.ignored(files):
+                tree |= {path: self.theirs[path] for path in ignored & self.theirs.keys()}
+                files = [path for path in files if path not in ignored]
+
+            def version(side: Tree, files: list[str] = files) -> Tree:
+                return {path: side[path] for path in files if path in side}
+
+            old, ours, new = version(base), version(self._ours), version(self.theirs)
+            if ours == new or new == old:
+                winner = ours
+            elif (
+                ours == old
+                or not ours
+                or (theirs and self._comes_from_the_remote(files, old, theirs))
+            ):
+                winner = new
+            else:
+                winner = ours
+                if new:
+                    log.warning("%s differs on both sides; the vault's version stays", show(folder))
+            tree |= winner
+
+    def _comes_from_the_remote(self, files: list[str], old: Tree, theirs: str) -> bool:
+        """Whether the vault only has versions that the remote had, perhaps of different age.
+
+        So it is after a kill in the middle of an update that came from the remote.
+        """
+        assert self.common is not None
+        known = self._repo.versions(self.common, theirs, files)
+        for path in files:
+            entry = self._ours.get(path)
+            if entry != old.get(path) and (entry and entry.oid) not in known.get(path, ()):
+                return False
+        return True
+
+    def _one_spelling_per_plugin(self, tree: Tree, paths: list[str]) -> list[str]:
+        """Drop plugins of the remote whose folder differs from another only in case or encoding."""
+        spelled: dict[str, str] = {}
+        for path in [*sorted(self._ours), *paths]:
+            if folder := self._scope.plugin(path):
+                spelled.setdefault(fold(folder), folder)
+        kept, dropped = [], set()
+        for path in paths:
+            folder = self._scope.plugin(path)
+            if folder and spelled[fold(folder)] != folder:
+                del tree[path]
+                dropped.add(folder)
+            else:
+                kept.append(path)
+        for folder in sorted(dropped):
+            log.warning("%s is there twice; the one from the remote is dropped", show(folder))
+        return kept
 
     def _three_way(self, tree: Tree, path: str, base: Tree, clean: Tree) -> None:
         old, ours, theirs = base.get(path), self._ours.get(path), self.theirs.get(path)
@@ -198,7 +278,7 @@ class Merger:
             result = ours
         elif ours == old:
             result = theirs
-        elif ours and theirs and path in clean and path not in self._scope.settings:
+        elif ours and theirs and path in clean and not self._scope.is_setting(path):
             result = clean[path]
         else:
             self._settle(tree, path, ours, theirs)
@@ -210,13 +290,29 @@ class Merger:
         """Settle a conflict. A file that one side deleted stays."""
         if winner := ours or theirs:
             tree[path] = winner
+        if ours and path == self._plugin_list.path:
+            self._settle_plugin_list(tree, path, ours, theirs)
         # Nobody would read a copy of a settings file; the other version is in the Git history.
-        copied = theirs is not None and theirs.regular and path not in self._scope.settings
+        copied = theirs is not None and theirs.regular and not self._scope.is_setting(path)
         if ours and theirs and copied and ours.oid != theirs.oid:
             if self._branches:
                 self.aside[path] = theirs
             else:
                 self._add_copy(tree, path, theirs)
+
+    def _settle_plugin_list(self, tree: Tree, path: str, ours: Entry, theirs: Entry | None) -> None:
+        """The vault's list wins, but the remote keeps its state of the exempt plugins."""
+        with self._repo.blobs() as read:
+            source, target = read(ours.oid), read(theirs.oid) if theirs else None
+        try:
+            data = self._plugin_list.carry(source, target)
+        except NotAPluginList:
+            return
+        if data is None:
+            del tree[path]
+        else:
+            self._repo.store([data])
+            tree[path] = Entry(ours.mode, blob_id(data))
 
     def _add_copy(self, tree: Tree, path: str, entry: Entry) -> None:
         copy = self._names.copy_of(path, self._now, self._taken)

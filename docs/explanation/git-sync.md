@@ -48,6 +48,8 @@ Edits to different parts of a note merge by themselves. When they overlap:
   of a copy.
 - **Settings files are not merged line by line**, because half of one JSON file and half of another is
   a broken file. The vault's version wins; the other one remains in the Git history.
+- **A plugin is taken from one side as a whole**, as its files only work together. If both sides changed
+  it, the vault's version wins, and the log names the plugin.
 
 ### Conflict branches
 
@@ -74,8 +76,8 @@ common ancestor to start from, or nothing to merge.
 ## What is in scope
 
 Notes, attachments and a chosen set of Obsidian settings: options, appearance, hotkeys, and the lists
-of active plugins. Plugins themselves and their data are left out, because plugin data can contain API
-keys. So are window layouts, which differ per device, and all other hidden files.
+of active plugins. Window layouts, which differ per device, and all other hidden files are left out.
+[Plugins themselves](#community-plugins) are left out unless the operator asks for them.
 
 What Git cannot or should not store is left out and reported in `/status`: files above a size limit,
 as Git hosts refuse them, and symbolic links, which could lead out of the vault. An ignore pattern in
@@ -91,6 +93,28 @@ other than the settings folder. After a crash the next rounds remove them.
 
 A path out of scope is not the same as a deleted file. If the repository already tracks such paths,
 muninn carries them along unchanged in every commit.
+
+## Community plugins
+
+The files of plugins can be [brought into scope](../reference/configuration.md#community-plugins). That is
+off by default: a plugin is a program, so whoever can push to the repository could then run code on every
+device that syncs the vault.
+
+Only the files that a plugin is installed with are synced. A plugin can write anything else into its
+folder: `data.json` often contains API keys, and there may be programs for one kind of device. A list
+of known files cannot miss any of that. If a plugin is removed on one side, such other files stay on the
+other side, where Obsidian no longer sees a plugin.
+
+**When this is turned on** for a vault that is connected already, the repository may have had plugins for
+a long time that nobody compared with the vault. So a plugin that only one side has goes to the other
+side, and where the two differ, the vault's version wins. The log names each plugin that differs. Only
+after that does a missing plugin count as removed. The same goes for a plugin that is no longer exempt.
+
+**An exempt plugin** is one that the two sides do not both need. The typical one is the Obsidian Git
+plugin, which must be off on devices with Obsidian Sync and on where there is only Git. Its folder is out
+of scope. In the list of active plugins, which is one file for all, muninn changes the other entries and
+leaves the exempt ones as each side has them. If a list cannot be read, muninn leaves it alone and
+`/status` names it.
 
 ## Git LFS
 
@@ -118,7 +142,8 @@ in `/status` when:
 - the vault is missing or empty, for instance because a volume is not mounted,
 - the remote deleted every file, or
 - one side deleted more files than a configured limit. Files that only moved do not count. For a
-  large clean-up on purpose the operator lifts the limit for a single round.
+  large clean-up on purpose the operator lifts the limit for a single round. A removed plugin counts
+  as one file.
 
 A file or folder that cannot be read fails the round. It never counts as deleted.
 

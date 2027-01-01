@@ -49,4 +49,6 @@ def render(config: Config) -> str:
             lines.append(f"# {secret}: {'set' if secret in config.secrets else 'not set'}")
         for missing in config.missing(name):
             lines.append(f"# the {name} job cannot start: {missing}")
+        for warning in config.warnings(name):
+            lines.append(f"# warning: {warning}")
     return "\n".join(lines) + "\n"

@@ -77,6 +77,20 @@ class Config:
         """What the job of `section` still needs to start."""
         return getattr(self, attribute(section)).missing(self.secrets)
 
+    def warnings(self, section: str) -> list[str]:
+        """What is allowed in `section` but does not do what one would expect."""
+        if (
+            section == "git"
+            and self.git.plugin_files
+            and "sync" in self.status.jobs
+            and "community-plugin-data" not in self.sync.config_categories
+        ):
+            return [
+                "git.plugin_files is on, but sync.config_categories lacks community-plugin-data, "
+                "so plugin files do not pass between Obsidian Sync and the vault"
+            ]
+        return []
+
     def require(self, section: str) -> None:
         """Raise `ConfigError` unless the job of `section` has all it needs."""
         if missing := self.missing(section):
